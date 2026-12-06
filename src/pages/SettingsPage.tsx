@@ -3,12 +3,12 @@ import { Link } from 'react-router-dom';
 import { IconAlert, IconDownload, IconUpload } from '../components/Icons';
 import { ConfirmDialog, Modal } from '../components/ui';
 import { formatDate } from '../domain/dates';
-import { parseImport } from '../domain/importExport';
+import { overlapRatio, parseImport } from '../domain/importExport';
 import { BackupStatus, downloadBackup } from '../components/Backup';
 import { ChangePrimaryDialog } from '../components/CurrencyDialogs';
 import { CURRENCIES, formatRate, parseRate, quotePair, rateToInput } from '../domain/fx';
 import type { AppData } from '../domain/types';
-import { useFinanceStore } from '../store/useFinanceStore';
+import { selectAppData, useFinanceStore } from '../store/useFinanceStore';
 
 export function SettingsPage() {
   const operations = useFinanceStore((s) => s.operations);
@@ -130,10 +130,12 @@ function ImportDialog({ pending, onClose }: { pending: { data: AppData; warnings
   const importData = useFinanceStore((s) => s.importData);
   const hasData = useFinanceStore((s) => s.operations.length > 0 || s.budgets.length > 0);
   const toast = useFinanceStore((s) => s.toast);
-  const [mode, setMode] = useState<'merge' | 'replace'>(hasData ? 'merge' : 'replace');
+  const d = pending.data;
+  // Si el archivo es una copia de los mismos datos (la mayoría de las operaciones ya existen), lo natural es reemplazar.
+  const sameData = overlapRatio(selectAppData(useFinanceStore.getState()), d) >= 0.5;
+  const [mode, setMode] = useState<'merge' | 'replace'>(!hasData || sameData ? 'replace' : 'merge');
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [busy, setBusy] = useState(false);
-  const d = pending.data;
   const dates = d.operations.map((o) => o.date).sort();
 
   async function run() {
@@ -142,9 +144,9 @@ function ImportDialog({ pending, onClose }: { pending: { data: AppData; warnings
       const stats = await importData(d, mode);
       if (stats) {
         toast(
-          stats.operationsAdded === 0 && stats.categoriesAdded === 0
+          stats.operationsAdded === 0 && stats.categoriesAdded === 0 && stats.operationsUpdated === 0
             ? `Nada nuevo para importar (${stats.operationsSkipped} operaciones ya existían)`
-            : `Importadas ${stats.operationsAdded} operaciones y ${stats.categoriesAdded} categorías${stats.operationsSkipped ? ` · ${stats.operationsSkipped} duplicadas omitidas` : ''}`,
+            : `Importadas ${stats.operationsAdded} operaciones${stats.operationsUpdated ? `, ${stats.operationsUpdated} actualizadas` : ''} y ${stats.categoriesAdded} categorías${stats.operationsSkipped ? ` · ${stats.operationsSkipped} sin cambios u omitidas` : ''}`,
           'success',
         );
       } else {
@@ -194,14 +196,14 @@ function ImportDialog({ pending, onClose }: { pending: { data: AppData; warnings
               <input type="radio" name="mode" checked={mode === 'merge'} onChange={() => setMode('merge')} style={{ marginTop: 4 }} />
               <span>
                 <strong>Combinar</strong> con los datos actuales
-                <div className="small muted">Agrega solo lo nuevo. Las operaciones que ya existen (mismo id o mismo contenido) se omiten para evitar duplicados.</div>
+                <div className="small muted">Agrega lo nuevo y actualiza las operaciones que ya existen con la versión más reciente. No duplica operaciones.</div>
               </span>
             </label>
             <label className="row" style={{ alignItems: 'flex-start', flexWrap: 'nowrap', cursor: 'pointer' }}>
               <input type="radio" name="mode" checked={mode === 'replace'} onChange={() => setMode('replace')} style={{ marginTop: 4 }} />
               <span>
                 <strong>Reemplazar</strong> todos los datos
-                <div className="small muted">Borra la información actual y la sustituye por la del archivo.</div>
+                <div className="small muted">Borra la información actual y la sustituye por la del archivo. Recomendado para pasar tus datos a otro dispositivo o restaurar una copia.</div>
               </span>
             </label>
           </fieldset>

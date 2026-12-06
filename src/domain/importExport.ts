@@ -5,7 +5,12 @@ import { DEFAULT_SETTINGS, normalizeSettings } from './types';
 import { CURRENCY_CODES } from './fx';
 
 export const EXPORT_FORMAT = 'homefinance-export';
-export const EXPORT_VERSION = 1;
+/**
+ * Versión del formato. Se incrementa al agregar campos, para que una versión anterior de la app
+ * rechace el archivo (con un aviso) en lugar de descartar en silencio los campos que no conoce.
+ * 2: ahorros, fecha de pago, recordatorio de respaldo.
+ */
+export const EXPORT_VERSION = 2;
 
 const cents = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const isoDate = z.string().refine(isValidISODate, 'Fecha inválida (se espera AAAA-MM-DD)');
@@ -105,6 +110,15 @@ export function parseImport(text: string): ParseResult {
   } catch {
     return { ok: false, errors: ['El archivo no es un JSON válido.'] };
   }
+  const fileVersion = (raw as { version?: unknown } | null)?.version;
+  if (typeof fileVersion === 'number' && fileVersion > EXPORT_VERSION) {
+    return {
+      ok: false,
+      errors: [
+        'El archivo fue creado con una versión más nueva de la app. Recargá la página (para que se actualice) y volvé a importarlo.',
+      ],
+    };
+  }
   const res = exportSchema.safeParse(raw);
   if (!res.success) {
     const errors = res.error.issues.slice(0, 8).map((i) => `${i.path.join('.') || 'archivo'}: ${i.message}`);
@@ -150,28 +164,57 @@ function contentKey(o: Operation): string {
 export interface MergeStats {
   categoriesAdded: number;
   operationsAdded: number;
+  /** Operaciones que ya existían y se actualizaron con la versión del archivo (más reciente). */
+  operationsUpdated: number;
   operationsSkipped: number;
   budgetsAdded: number;
   balancesAdded: number;
 }
 
-/** Fusiona datos importados con los existentes sin duplicar. Los datos existentes tienen prioridad. */
+/** Proporción de las operaciones actuales que también están (mismo id) en el archivo: indica si es una copia de los mismos datos. */
+export function overlapRatio(current: AppData, incoming: AppData): number {
+  if (current.operations.length === 0) return 0;
+  const ids = new Set(incoming.operations.map((o) => o.id));
+  return current.operations.filter((o) => ids.has(o.id)).length / current.operations.length;
+}
+
+/**
+ * Fusiona datos importados con los existentes sin duplicar.
+ * Si una operación ya existe (mismo id), se queda la modificada más recientemente (ante empate, la del archivo),
+ * para no perder cambios como la fecha de pago. Si existe otra igual con distinto id, se omite.
+ */
 export function mergeData(current: AppData, incoming: AppData): { data: AppData; stats: MergeStats } {
   const catIds = new Set(current.categories.map((c) => c.id));
   const newCats: Category[] = incoming.categories.filter((c) => !catIds.has(c.id));
 
-  const opIds = new Set(current.operations.map((o) => o.id));
+  const byId = new Map(current.operations.map((o) => [o.id, o]));
   const keys = new Set(current.operations.map(contentKey));
+  const replaced = new Map<string, Operation>();
   const newOps: Operation[] = [];
   let skipped = 0;
   for (const o of incoming.operations) {
+    const existing = byId.get(o.id);
+    if (existing) {
+      if (o.updatedAt >= existing.updatedAt && JSON.stringify(o) !== JSON.stringify(existing)) replaced.set(o.id, o);
+      else skipped++;
+      continue;
+    }
     const k = contentKey(o);
-    if (opIds.has(o.id) || keys.has(k)) {
+    if (keys.has(k)) {
       skipped++;
       continue;
     }
     keys.add(k);
     newOps.push(o);
+  }
+  const mergedOps = current.operations.map((o) => replaced.get(o.id) ?? o);
+  // Las categorías de las operaciones actualizadas deben existir.
+  const neededCats = new Set([...replaced.values()].map((o) => o.categoryId));
+  for (const id of neededCats) {
+    if (!catIds.has(id) && !newCats.some((c) => c.id === id)) {
+      const c = incoming.categories.find((x) => x.id === id);
+      if (c) newCats.push(c);
+    }
   }
 
   const budgetIds = new Set(current.budgets.map((b) => b.id));
@@ -182,7 +225,7 @@ export function mergeData(current: AppData, incoming: AppData): { data: AppData;
   return {
     data: {
       categories: [...current.categories, ...newCats],
-      operations: [...current.operations, ...newOps],
+      operations: [...mergedOps, ...newOps],
       budgets: [...current.budgets, ...newBudgets],
       monthBalances: [...current.monthBalances, ...newBalances],
       savingsAccounts: [...current.savingsAccounts, ...incoming.savingsAccounts.filter((a) => !current.savingsAccounts.some((c) => c.id === a.id))],
@@ -192,6 +235,7 @@ export function mergeData(current: AppData, incoming: AppData): { data: AppData;
     stats: {
       categoriesAdded: newCats.length,
       operationsAdded: newOps.length,
+      operationsUpdated: replaced.size,
       operationsSkipped: skipped,
       budgetsAdded: newBudgets.length,
       balancesAdded: newBalances.length,
