@@ -7,9 +7,12 @@ import {
   buildCategorySuggester,
   csvToRows,
   guessCsvMapping,
+  installmentsUsePurchaseDates,
   isCardPayment,
   isLikelyDuplicate,
+  latestDate,
   looksTabular,
+  suggestAmountPick,
   negativesAreExpenses,
   parseCsv,
   parseStatementText,
@@ -25,6 +28,7 @@ import type { OperationType } from '../domain/types';
 import { useFinanceStore, type OperationInput } from '../store/useFinanceStore';
 
 type Source = 'text' | 'csv';
+type AmountPick = 'first' | 'last' | 'card';
 
 /** Cambios que el usuario hizo sobre una fila; lo no indicado se calcula. */
 interface RowEdit {
@@ -54,8 +58,13 @@ export function ImportPage() {
   const [text, setText] = useState('');
   const [csv, setCsv] = useState<{ name: string; table: CsvTable; mapping: CsvMapping } | null>(null);
   const [textTable, setTextTable] = useState<{ src: string; table: CsvTable; mapping: CsvMapping } | null>(null);
-  const [amountPick, setAmountPick] = useState<'first' | 'last'>('first');
+  const [amountPick, setAmountPick] = useState<AmountPick>('first');
+  /** Si el usuario eligió a mano cómo tomar los importes (si no, se detecta al leer). */
+  const [pickTouched, setPickTouched] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  /** Cuotas: registrarlas en la fecha del resumen o en la de la compra original. */
+  const [installmentMode, setInstallmentMode] = useState<'statement' | 'purchase'>('purchase');
+  const [statementDate, setStatementDate] = useState(today);
 
   // Resultado de la lectura + opciones de revisión
   const [parsed, setParsed] = useState<{ rows: ParsedRow[]; ignored: number } | null>(null);
@@ -72,6 +81,8 @@ export function ImportPage() {
     setEdits({});
     // Con columnas débito/crédito el signo es seguro: débito (negativo) = gasto.
     setNegIsExpense(debitCredit ? true : negativesAreExpenses(out.rows));
+    setInstallmentMode(installmentsUsePurchaseDates(out.rows) ? 'statement' : 'purchase');
+    setStatementDate(latestDate(out.rows) ?? today);
   }
 
   function read() {
@@ -84,7 +95,9 @@ export function ImportPage() {
         apply(csvToRows(table, mapping, today), mapping.amount < 0);
       } else {
         setTextTable(null);
-        apply(parseStatementText(text, { today, amountPick }), false);
+        const pick = pickTouched ? amountPick : suggestAmountPick(text, today);
+        if (pick !== amountPick) setAmountPick(pick);
+        apply(parseStatementText(text, { today, amountPick: pick }), false);
       }
     } else if (csv) {
       apply(csvToRows(csv.table, csv.mapping, today), csv.mapping.amount < 0);
@@ -127,16 +140,18 @@ export function ImportPage() {
       const description = e.description ?? r.description;
       const suggestion = suggest(description, type);
       const categoryId = e.categoryId && categories.some((c) => c.id === e.categoryId && c.type === type) ? e.categoryId : suggestion.categoryId;
-      const duplicate = isLikelyDuplicate(operations, { date: r.date, amount: r.amount, currency, description }, primary);
+      const date = r.installment && installmentMode === 'statement' ? statementDate : r.date;
+      const duplicate = isLikelyDuplicate(operations, { date, amount: r.amount, currency, description }, primary);
       // El pago de la tarjeta no es un ingreso ni un gasto nuevo: se desmarca por defecto.
       const payment = isCardPayment(description);
       return {
-        i, r, currency, type, description, categoryId, duplicate, payment,
+        i, r, date, currency, type, description, categoryId, duplicate, payment,
         matched: !!e.categoryId || suggestion.matched,
         include: e.include ?? (!duplicate && !payment),
       };
     });
-  }, [parsed, edits, defaultCurrency, negIsExpense, suggest, categories, operations, primary, currencies]);
+  }, [parsed, edits, defaultCurrency, negIsExpense, suggest, categories, operations, primary, currencies, installmentMode, statementDate]);
+  const hasInstallments = parsed?.rows.some((r) => r.installment) ?? false;
 
   const selected = items.filter((it) => it.include);
   const needsRate = selected.some((it) => it.currency !== primary);
@@ -163,13 +178,13 @@ export function ImportPage() {
           amount: fx ? convertToPrimary(it.r.amount, it.currency, primary, rate!) : it.r.amount,
           fx,
           categoryId: it.categoryId,
-          date: it.r.date,
+          date: it.date,
           notes: 'Importado',
         };
       });
       const n = await addOperations(inputs);
       toast(`${n} movimientos importados`);
-      const lastMonth = selected.map((it) => monthOf(it.r.date)).sort().pop();
+      const lastMonth = selected.map((it) => monthOf(it.date)).sort().pop();
       navigate(lastMonth ? `/movimientos?mes=${lastMonth}` : '/movimientos');
     } catch {
       setBusy(false);
@@ -244,9 +259,10 @@ export function ImportPage() {
             {source === 'text' && !tableFromText && (
               <div className="field" style={{ width: 'auto' }}>
                 <label htmlFor="imp-pick">Si una línea tiene varios importes</label>
-                <select id="imp-pick" className="select" value={amountPick} onChange={(e) => { setAmountPick(e.target.value as 'first' | 'last'); setParsed(null); }}>
+                <select id="imp-pick" className="select" value={amountPick} onChange={(e) => { setAmountPick(e.target.value as AmountPick); setPickTouched(true); setParsed(null); }}>
                   <option value="first">Usar el primero (el último suele ser el saldo)</option>
                   <option value="last">Usar el último</option>
+                  <option value="card">Resumen de tarjeta: con dos importes es una compra en dólares (usa el último)</option>
                 </select>
               </div>
             )}
@@ -289,6 +305,20 @@ export function ImportPage() {
                       <option value="neg">En negativo (cuenta bancaria)</option>
                     </select>
                   </div>
+                  {hasInstallments && (
+                    <div className="field" style={{ width: 'auto' }}>
+                      <label htmlFor="imp-inst">Fecha de las cuotas</label>
+                      <div className="row" style={{ flexWrap: 'nowrap' }}>
+                        <select id="imp-inst" className="select" style={{ width: 'auto' }} value={installmentMode} onChange={(e) => setInstallmentMode(e.target.value as 'statement' | 'purchase')}>
+                          <option value="statement">Fecha del resumen</option>
+                          <option value="purchase">Fecha de la compra original</option>
+                        </select>
+                        {installmentMode === 'statement' && (
+                          <input type="date" className="input" style={{ width: 'auto' }} value={statementDate} aria-label="Fecha del resumen" onChange={(e) => e.target.value && setStatementDate(e.target.value)} />
+                        )}
+                      </div>
+                    </div>
+                  )}
                   {needsRate && currencies.length > 1 && (
                     <div style={{ minWidth: 260 }}>
                       <RateField
@@ -334,7 +364,7 @@ export function ImportPage() {
                         <tr key={it.i} style={{ opacity: it.include ? 1 : 0.5 }} title={`Línea ${it.r.line}: ${it.r.raw}`}>
                           <td><input type="checkbox" checked={it.include} aria-label={`Importar ${it.description}`} onChange={(e) => edit(it.i, { include: e.target.checked })} /></td>
                           <td style={{ whiteSpace: 'nowrap' }}>
-                            {formatDate(it.r.date)}
+                            {formatDate(it.date)}
                             {it.duplicate && <div><span className="badge warning">Ya registrado</span></div>}
                             {it.payment && <div><span className="badge">Pago de tarjeta</span></div>}
                           </td>

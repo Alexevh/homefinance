@@ -5,11 +5,14 @@ import {
   findDate,
   guessCsvMapping,
   isCardPayment,
+  installmentsUsePurchaseDates,
   isLikelyDuplicate,
+  latestDate,
   looksTabular,
   negativesAreExpenses,
   parseCsv,
   parseStatementText,
+  suggestAmountPick,
   typeFor,
 } from './bankImport';
 import { defaultCategories } from './defaults';
@@ -149,5 +152,44 @@ describe('sugerencias y duplicados', () => {
     expect(isLikelyDuplicate(existing, { date: '2026-12-05', amount: 120000, currency: 'UYU', description: 'FARMACIA' }, 'USD')).toBe(true);
     expect(isLikelyDuplicate(existing, { date: '2026-12-06', amount: 125050, currency: 'USD', description: 'COMPRA DISCO' }, 'USD')).toBe(false);
     expect(isLikelyDuplicate(existing, { date: '2026-12-05', amount: 125050, currency: 'USD', description: 'OTRA COSA' }, 'USD')).toBe(false);
+  });
+});
+
+describe('texto copiado del PDF de la tarjeta (fechas con espacios, cuotas, pesos y dólares)', () => {
+  const pdf = `11 26 PAGOS -27.334,61 -158,51
+ 17 08 26 1234 TIENDA TECNO 4/ 6 16,00
+ 05 11 26 1234 PATREON* MEMBERSHIP 1,00 1,00
+ 19 11 26 1234 GOOGLE *YOUTUBEPREMI 10,99 10,99
+ 26 02 26 1234 MERPAGO*COMERCIO 10/10 902,88
+ 07 03 26 1234 MERPAGO*OTRO 9/10 2706,33
+ 16 11 26 1234 ASOCIACION ESPA-OLA 190,00
+ 03 12 26 1234 CARGO ANUAL (IVA INC) 1/ 3 1733,30`;
+  const t = '2026-12-06';
+
+  it('detecta el formato de tarjeta y lee todas las líneas', () => {
+    expect(suggestAmountPick(pdf, t)).toBe('card');
+    const { rows, ignored } = parseStatementText(pdf, { today: t, amountPick: 'card' });
+    expect(ignored).toBe(1); // la línea de PAGOS no tiene fecha completa
+    expect(rows.map((r) => [r.date, r.description, r.amount, r.currency])).toEqual([
+      ['2026-08-17', 'TIENDA TECNO (cuota 4/6)', 1600, null],
+      ['2026-11-05', 'PATREON* MEMBERSHIP', 100, 'USD'],
+      ['2026-11-19', 'GOOGLE *YOUTUBEPREMI', 1099, 'USD'],
+      ['2026-02-26', 'MERPAGO*COMERCIO (cuota 10/10)', 90288, null],
+      ['2026-03-07', 'MERPAGO*OTRO (cuota 9/10)', 270633, null],
+      ['2026-11-16', 'ASOCIACION ESPA-OLA', 19000, null],
+      ['2026-12-03', 'CARGO ANUAL (IVA INC) (cuota 1/3)', 173330, null],
+    ]);
+    expect(rows[0].installment).toBe('4/6');
+  });
+
+  it('las cuotas tienen la fecha de la compra original: se sugiere usar la del resumen', () => {
+    const { rows } = parseStatementText(pdf, { today: t, amountPick: 'card' });
+    expect(installmentsUsePurchaseDates(rows)).toBe(true);
+    expect(latestDate(rows)).toBe('2026-12-03');
+  });
+
+  it('las cuotas no se confunden con fechas', () => {
+    expect(findDate(' 26 02 26 1234 MERPAGO*COMERCIO 10/10 902,88', t)?.date).toBe('2026-02-26');
+    expect(findDate('MERPAGO*COMERCIO 10/10 902,88', t)).toBeNull();
   });
 });

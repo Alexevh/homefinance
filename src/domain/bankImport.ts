@@ -20,6 +20,8 @@ export interface ParsedRow {
   currency: string | null;
   /** Cantidad de importes encontrados en la línea (para avisar de columnas de saldo, etc.). */
   amountsInLine: number;
+  /** Cuota ("4/6") si el movimiento es una compra en cuotas. */
+  installment: string | null;
 }
 
 export interface ParseOutput {
@@ -31,8 +33,14 @@ export interface ParseOutput {
 export interface TextParseOptions {
   /** Hoy, para inferir el año de fechas sin año. */
   today: ISODate;
-  /** Qué importe usar si la línea tiene varios (p. ej. importe y saldo). */
-  amountPick?: 'first' | 'last';
+  /**
+   * Qué importe usar si la línea tiene varios:
+   * - 'first': el primero (en cuentas bancarias el último suele ser el saldo).
+   * - 'last': el último.
+   * - 'card': resumen de tarjeta con columnas de pesos y dólares; si hay dos importes la compra es en
+   *   dólares (original + dólares) y se usa el último; si hay uno, va en la moneda por defecto.
+   */
+  amountPick?: 'first' | 'last' | 'card';
 }
 
 /* ------------------------------------------------------------------ */
@@ -74,8 +82,11 @@ const DATE_PATTERNS: { re: RegExp; build: (m: RegExpExecArray, today: ISODate) =
       return validDate(m[3] ? fullYear(m[3]) : inferYear(mo, d, today), mo, d);
     },
   },
-  // 05/12 (sin año)
-  { re: /\b(\d{1,2})\/(\d{1,2})\b(?![/.-]\d)/, build: (m, today) => {
+  // 17 08 26 (separada por espacios, como al copiar algunos PDF): solo al principio de la línea,
+  // para no confundirla con importes o códigos.
+  { re: /^\s*(\d{1,2}) +(\d{1,2}) +(\d{4}|\d{2})(?=\s|$)/, build: (m) => validDate(fullYear(m[3]), Number(m[2]), Number(m[1])) },
+  // 05/12 (sin año): solo al principio de la línea, para no confundirla con cuotas ("10/10").
+  { re: /^\s*(\d{1,2})\/(\d{1,2})\b(?![/.-]\d)/, build: (m, today) => {
     const d = Number(m[1]);
     const mo = Number(m[2]);
     return mo >= 1 && mo <= 12 ? validDate(inferYear(mo, d, today), mo, d) : null;
@@ -89,7 +100,9 @@ export function findDate(text: string, today: ISODate): { date: ISODate; start: 
     const m = re.exec(text);
     if (!m) continue;
     const date = build(m, today);
-    if (date && (!best || m.index < best.start)) best = { date, start: m.index, end: m.index + m[0].length };
+    // Los patrones anclados incluyen espacios iniciales: el inicio real es el primer dígito.
+    const start = m.index + (m[0].length - m[0].trimStart().length);
+    if (date && (!best || start < best.start)) best = { date, start, end: m.index + m[0].length };
   }
   return best;
 }
@@ -177,6 +190,46 @@ function cleanDescription(s: string): string {
 /* Texto pegado                                                       */
 /* ------------------------------------------------------------------ */
 
+const INSTALLMENT_RE = /\s(\d{1,2}) ?\/ ?(\d{1,2})\s*$/;
+
+/**
+ * ¿El texto parece un resumen de tarjeta con columnas de pesos y dólares?
+ * Señal: líneas con dos importes iguales (importe original y en dólares de una compra en dólares).
+ */
+export function suggestAmountPick(text: string, today: ISODate): 'first' | 'card' {
+  const { rows } = parseStatementText(text, { today, amountPick: 'first' });
+  const lines = text.split(/\r?\n/);
+  const format = detectNumberFormat(text);
+  let twoAmounts = 0;
+  let equalPairs = 0;
+  for (const r of rows) {
+    if (r.amountsInLine !== 2) continue;
+    twoAmounts++;
+    const line = lines[r.line - 1];
+    const d = findDate(line, today);
+    const am = findAmounts(line.slice(d ? d.end : 0), format);
+    if (am.length === 2 && am[0].cents === am[1].cents) equalPairs++;
+  }
+  return twoAmounts > 0 && equalPairs / twoAmounts >= 0.5 ? 'card' : 'first';
+}
+
+/**
+ * ¿Las fechas de las cuotas son las de la compra original? (p. ej. cuota 4/6 de una compra de agosto
+ * en el resumen de diciembre). En ese caso conviene registrarlas en la fecha del resumen.
+ */
+export function installmentsUsePurchaseDates(rows: ParsedRow[]): boolean {
+  const latest = rows.reduce((m, r) => (r.date > m ? r.date : m), '');
+  if (!latest) return false;
+  const [y, m] = latest.split('-').map(Number);
+  const limit = `${m <= 2 ? y - 1 : y}-${String(((m - 3 + 12) % 12) + 1).padStart(2, '0')}-01`;
+  // alguna cuota posterior a la primera con fecha de hace 2 meses o más
+  return rows.some((r) => r.installment && Number(r.installment.split('/')[0]) > 1 && r.date < limit);
+}
+
+export function latestDate(rows: ParsedRow[]): ISODate | null {
+  return rows.reduce<ISODate | null>((m, r) => (!m || r.date > m ? r.date : m), null);
+}
+
 /**
  * Lee movimientos de texto pegado: cada línea con una fecha y al menos un importe con decimales
  * se considera un movimiento. La descripción es el texto entre la fecha y el importe.
@@ -201,18 +254,31 @@ export function parseStatementText(text: string, opts: TextParseOptions): ParseO
       ignored++;
       return;
     }
-    const a = opts.amountPick === 'last' ? amounts[amounts.length - 1] : amounts[0];
-    let description = cleanDescription(rest.slice(0, amounts[0].start));
+    const pick = opts.amountPick ?? 'first';
+    const a = pick === 'first' ? amounts[0] : amounts[amounts.length - 1];
+    let description = rest.slice(0, amounts[0].start);
+    // Cuota al final de la descripción: "10/10", "4/ 6"
+    let installment: string | null = null;
+    const inst = INSTALLMENT_RE.exec(description);
+    if (inst && Number(inst[1]) >= 1 && Number(inst[1]) <= Number(inst[2])) {
+      installment = `${Number(inst[1])}/${Number(inst[2])}`;
+      description = description.slice(0, inst.index);
+    }
+    // Últimos 4 dígitos de la tarjeta al principio ("5014 MACROTEC")
+    description = cleanDescription(description.replace(/^\s*(\*{2,}\s*)?\d{4}\s+/, ''));
     if (!description) description = cleanDescription(line.slice(0, d.start)) || cleanDescription(rest.slice(amounts[amounts.length - 1].end));
+    description = description || 'Movimiento importado';
     rows.push({
       line: i + 1,
       raw: line.trim(),
       date: d.date,
-      description: description || 'Movimiento importado',
+      description: installment ? `${description} (cuota ${installment})` : description,
       amount: a.cents,
       sign: a.sign,
-      currency: detectCurrency(line),
+      // Resumen de tarjeta: dos importes = compra en dólares (original + dólares).
+      currency: detectCurrency(line) ?? (pick === 'card' && amounts.length >= 2 ? 'USD' : null),
       amountsInLine: amounts.length,
+      installment,
     });
   });
   return { rows, ignored };
@@ -346,6 +412,7 @@ export function csvToRows(table: CsvTable, map: CsvMapping, today: ISODate): Par
       sign: signed < 0 ? -1 : 1,
       currency: detectCurrency(curCell) ?? (/^[A-Z]{3}$/.test(curCell.trim()) ? curCell.trim() : null) ?? detectCurrency(raw),
       amountsInLine: 1,
+      installment: inst ? inst.replace(/\s/g, '') : null,
     });
   });
   return { rows, ignored };
