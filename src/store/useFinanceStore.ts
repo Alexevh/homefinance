@@ -32,6 +32,8 @@ export interface OperationInput {
   amount: Cents;
   categoryId: string;
   date: ISODate;
+  /** Fecha de pago opcional (se contabiliza en esa fecha). */
+  chargeDate?: ISODate;
   notes?: string;
   /** Si se registró en otra moneda: moneda, importe original y cotización. */
   fx?: { currency: string; originalAmount: Cents; rate: number };
@@ -78,6 +80,8 @@ interface FinanceState extends AppData {
   deleteOperation(id: string): Promise<void>;
   /** Alta de varias operaciones de una vez (importación). */
   addOperations(inputs: OperationInput[]): Promise<number>;
+  /** Asigna (o quita, con null) la fecha de pago a varias operaciones. */
+  setChargeDate(ids: string[], chargeDate: ISODate | null): Promise<void>;
   saveCategory(input: CategoryInput): Promise<Category>;
   /** Archiva si tiene historial; elimina si nunca se usó. */
   deleteCategory(id: string): Promise<'archived' | 'deleted'>;
@@ -171,6 +175,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         amount: input.amount,
         categoryId: input.categoryId,
         date: input.date,
+        ...(input.chargeDate && input.chargeDate !== input.date ? { chargeDate: input.chargeDate } : {}),
         notes: input.notes?.trim() || undefined,
         ...(input.fx ? { currency: input.fx.currency, originalAmount: input.fx.originalAmount, rate: input.fx.rate } : {}),
         createdAt: existing?.createdAt ?? now,
@@ -200,6 +205,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         amount: input.amount,
         categoryId: input.categoryId,
         date: input.date,
+        ...(input.chargeDate && input.chargeDate !== input.date ? { chargeDate: input.chargeDate } : {}),
         notes: input.notes?.trim() || undefined,
         ...(input.fx ? { currency: input.fx.currency, originalAmount: input.fx.originalAmount, rate: input.fx.rate } : {}),
         createdAt: now,
@@ -214,6 +220,20 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
       });
       set((s) => ({ operations: [...s.operations, ...ops], ...(nextSettings ? { settings: nextSettings } : {}) }));
       return ops.length;
+    },
+
+    async setChargeDate(ids, chargeDate) {
+      const set_ = new Set(ids);
+      const now = new Date().toISOString();
+      const updated = get()
+        .operations.filter((o) => set_.has(o.id))
+        .map((o) => {
+          const { chargeDate: _old, ...rest } = o;
+          return chargeDate && chargeDate !== o.date ? { ...rest, chargeDate, updatedAt: now } : { ...rest, updatedAt: now };
+        });
+      await guarded(() => repo.putOperations(updated));
+      const byId = new Map(updated.map((o) => [o.id, o]));
+      set((s) => ({ operations: s.operations.map((o) => byId.get(o.id) ?? o) }));
     },
 
     async deleteOperation(id) {

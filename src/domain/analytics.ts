@@ -5,13 +5,21 @@
 import { addMonths, dayOf, daysInMonth, monthOf } from './dates';
 import type { Budget, Category, Cents, ISODate, MonthBalance, MonthKey, Operation, OperationType } from './types';
 
+/**
+ * Fecha en la que se contabiliza una operación: la fecha de pago si existe (p. ej. compras con tarjeta
+ * pagadas el mes siguiente), si no la fecha de la operación. Todos los cálculos mensuales usan esta fecha.
+ */
+export function opDate(o: Operation): ISODate {
+  return o.chargeDate ?? o.date;
+}
+
 export interface Totals {
   income: Cents;
   expense: Cents;
 }
 
 export function operationsInMonth(ops: Operation[], month: MonthKey): Operation[] {
-  return ops.filter((o) => monthOf(o.date) === month);
+  return ops.filter((o) => monthOf(opDate(o)) === month);
 }
 
 export function totals(ops: Operation[]): Totals {
@@ -66,7 +74,7 @@ export interface MonthSummary {
 export function expenseUpToDay(ops: Operation[], month: MonthKey, day: number): Cents {
   let total = 0;
   for (const o of ops) {
-    if (o.type === 'expense' && monthOf(o.date) === month && dayOf(o.date) <= day) total += o.amount;
+    if (o.type === 'expense' && monthOf(opDate(o)) === month && dayOf(opDate(o)) <= day) total += o.amount;
   }
   return total;
 }
@@ -153,7 +161,7 @@ export function cumulativeDaily(ops: Operation[], month: MonthKey, uptoDay: numb
   const dim = daysInMonth(month);
   const perDay = new Array<number>(dim + 1).fill(0);
   for (const o of ops) {
-    if (o.type === 'expense' && monthOf(o.date) === month) perDay[dayOf(o.date)] += o.amount;
+    if (o.type === 'expense' && monthOf(opDate(o)) === month) perDay[dayOf(opDate(o))] += o.amount;
   }
   const out: (Cents | null)[] = [];
   let run = 0;
@@ -246,7 +254,7 @@ export interface MonthlyTotalsRow extends Totals {
 export function monthlyTotals(ops: Operation[], months: MonthKey[]): MonthlyTotalsRow[] {
   const map = new Map<MonthKey, Totals>(months.map((m) => [m, { income: 0, expense: 0 }]));
   for (const o of ops) {
-    const t = map.get(monthOf(o.date));
+    const t = map.get(monthOf(opDate(o)));
     if (!t) continue;
     if (o.type === 'income') t.income += o.amount;
     else t.expense += o.amount;
@@ -259,7 +267,7 @@ export function monthlyTotals(ops: Operation[], months: MonthKey[]): MonthlyTota
 
 export function earliestMonth(ops: Operation[]): MonthKey | null {
   let min: string | null = null;
-  for (const o of ops) if (min === null || o.date < min) min = o.date;
+  for (const o of ops) if (min === null || opDate(o) < min) min = opDate(o);
   return min ? monthOf(min) : null;
 }
 
@@ -284,7 +292,7 @@ export function categoryAverages(
   const sums = new Map<string, number>();
   let total = 0;
   for (const o of ops) {
-    if (o.type !== 'expense' || !set.has(monthOf(o.date))) continue;
+    if (o.type !== 'expense' || !set.has(monthOf(opDate(o)))) continue;
     sums.set(o.categoryId, (sums.get(o.categoryId) ?? 0) + o.amount);
     total += o.amount;
   }
@@ -332,8 +340,8 @@ export function filterOperations(ops: Operation[], f: OperationFilters): Operati
   return ops.filter((o) => {
     if (f.type && f.type !== 'all' && o.type !== f.type) return false;
     if (f.categoryId && f.categoryId !== 'all' && o.categoryId !== f.categoryId) return false;
-    if (f.from && o.date < f.from) return false;
-    if (f.to && o.date > f.to) return false;
+    if (f.from && opDate(o) < f.from) return false;
+    if (f.to && opDate(o) > f.to) return false;
     if (q && !o.description.toLowerCase().includes(q) && !(o.notes ?? '').toLowerCase().includes(q)) return false;
     return true;
   });
@@ -341,5 +349,9 @@ export function filterOperations(ops: Operation[], f: OperationFilters): Operati
 
 /** Orden cronológico descendente (más reciente primero). */
 export function sortByDateDesc(ops: Operation[]): Operation[] {
-  return [...ops].sort((a, b) => (a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date)));
+  return [...ops].sort((a, b) => {
+    const da = opDate(a);
+    const db = opDate(b);
+    return da === db ? b.createdAt.localeCompare(a.createdAt) : db.localeCompare(da);
+  });
 }

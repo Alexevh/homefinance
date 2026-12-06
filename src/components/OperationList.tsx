@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { formatDate, formatShortDate } from '../domain/dates';
+import { opDate } from '../domain/analytics';
 import { formatRate } from '../domain/fx';
 import { formatMoney, formatMoneyIn } from '../domain/money';
 import type { Operation } from '../domain/types';
@@ -21,13 +22,14 @@ export function OperationList({ operations, groupByDay = false, limit }: { opera
   const items: JSX.Element[] = [];
   let lastDate = '';
   for (const o of shown) {
-    if (groupByDay && o.date !== lastDate) {
-      lastDate = o.date;
-      const dayOps = shown.filter((x) => x.date === o.date);
+    const d = opDate(o);
+    if (groupByDay && d !== lastDate) {
+      lastDate = d;
+      const dayOps = shown.filter((x) => opDate(x) === d);
       const net = dayOps.reduce((s, x) => s + (x.type === 'income' ? x.amount : -x.amount), 0);
       items.push(
-        <li key={`h-${o.date}`} className="day-header">
-          <span>{formatDate(o.date)}</span>
+        <li key={`h-${d}`} className="day-header">
+          <span>{formatDate(d)}</span>
           <span>{net >= 0 ? '+' : '−'}{formatMoney(Math.abs(net))}</span>
         </li>,
       );
@@ -41,7 +43,8 @@ export function OperationList({ operations, groupByDay = false, limit }: { opera
           <div className="op-meta">
             {c ? c.name : 'Sin categoría'}
             {c?.archived ? ' (eliminada)' : ''}
-            {!groupByDay && ` · ${formatShortDate(o.date)}`}
+            {!groupByDay && ` · ${formatShortDate(d)}`}
+            {o.chargeDate && ` · compra ${formatShortDate(o.date)}`}
             {o.notes ? ` · ${o.notes}` : ''}
           </div>
         </div>

@@ -23,7 +23,13 @@ export interface Operation {
   description: string;
   amount: Cents;
   categoryId: string;
+  /** Fecha en que ocurrió (p. ej. fecha de la compra con tarjeta). */
   date: ISODate;
+  /**
+   * Fecha de pago, opcional: si existe, la operación se contabiliza en esta fecha (p. ej. compras con
+   * tarjeta que se pagan el mes siguiente). `date` se conserva como fecha de la compra.
+   */
+  chargeDate?: ISODate;
   notes?: string;
   /**
    * Solo si la operación se registró en una moneda distinta de la principal:

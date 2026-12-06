@@ -28,6 +28,7 @@ const operationSchema = z.object({
   amount: cents.refine((v) => v > 0, 'El importe debe ser mayor que cero'),
   categoryId: z.string().min(1),
   date: isoDate,
+  chargeDate: isoDate.optional(),
   notes: z.string().max(1000).optional(),
   currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   originalAmount: cents.optional(),

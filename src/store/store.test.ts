@@ -79,3 +79,19 @@ describe('ahorros (persistencia)', () => {
     expect(reloaded.savingsAccounts[0].archived).toBe(true);
   });
 });
+
+describe('fecha de pago (persistencia)', () => {
+  it('asigna y quita la fecha de pago a varios movimientos', async () => {
+    const s = useFinanceStore.getState();
+    const a = await s.saveOperation({ type: 'expense', description: 'Compra 1', amount: 100, categoryId: 'exp-otros', date: '2026-11-10' });
+    const b = await s.saveOperation({ type: 'expense', description: 'Compra 2', amount: 200, categoryId: 'exp-otros', date: '2026-11-12', chargeDate: '2026-12-05' });
+    expect(b.chargeDate).toBe('2026-12-05');
+    await s.setChargeDate([a.id, b.id], '2026-12-06');
+    let ops = (await loadAll()).operations.filter((o) => o.id === a.id || o.id === b.id);
+    expect(ops.map((o) => o.chargeDate)).toEqual(['2026-12-06', '2026-12-06']);
+    expect(ops.map((o) => o.date).sort()).toEqual(['2026-11-10', '2026-11-12']);
+    await s.setChargeDate([a.id], null);
+    ops = (await loadAll()).operations.filter((o) => o.id === a.id);
+    expect(ops[0].chargeDate).toBeUndefined();
+  });
+});

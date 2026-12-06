@@ -12,6 +12,7 @@ interface Errors {
   description?: string;
   categoryId?: string;
   date?: string;
+  chargeDate?: string;
 }
 
 /** Diálogo de alta/edición de operaciones. Se abre desde cualquier pantalla. */
@@ -55,6 +56,8 @@ function OperationForm() {
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showNotes, setShowNotes] = useState(!!editing?.notes);
+  const [chargeDate, setChargeDate] = useState(editing?.chargeDate ?? '');
+  const [showCharge, setShowCharge] = useState(!!editing?.chargeDate);
 
   const options = useMemo(
     () =>
@@ -99,6 +102,7 @@ function OperationForm() {
     if (isForeign && rate == null) e.rate = rateRaw.trim() ? 'Tipo de cambio inválido. Ej.: 40,25' : 'Ingresá el tipo de cambio.';
     if (!effectiveCategory) e.categoryId = 'Elegí una categoría.';
     if (!isValidISODate(date)) e.date = 'Fecha inválida.';
+    if (showCharge && chargeDate && !isValidISODate(chargeDate)) e.chargeDate = 'Fecha inválida.';
     return e;
   }
 
@@ -118,6 +122,7 @@ function OperationForm() {
         description,
         categoryId: effectiveCategory,
         date,
+        chargeDate: showCharge && chargeDate ? chargeDate : undefined,
         notes,
       });
       const shown = fx ? `${formatMoneyIn(amount!, currency)} (≈ ${formatMoney(converted)})` : formatMoney(amount!);
@@ -294,6 +299,37 @@ function OperationForm() {
               onChange={(e) => setDate(e.target.value)}
             />
             {errors.date && <span className="field-error">{errors.date}</span>}
+          </div>
+          {showCharge && (
+            <div className="field full">
+              <label htmlFor="op-charge">Fecha de pago (se contabiliza en esta fecha)</label>
+              <div className="row" style={{ flexWrap: 'nowrap' }}>
+                <input
+                  id="op-charge"
+                  type="date"
+                  lang="es-UY"
+                  className={`input${errors.chargeDate ? ' invalid' : ''}`}
+                  style={{ maxWidth: 200 }}
+                  value={chargeDate}
+                  onChange={(e) => setChargeDate(e.target.value)}
+                />
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setChargeDate(''); setShowCharge(false); }}>
+                  Quitar
+                </button>
+              </div>
+              {errors.chargeDate ? (
+                <span className="field-error">{errors.chargeDate}</span>
+              ) : (
+                <span className="small muted">Por ejemplo, una compra con tarjeta que pagás el mes siguiente: la fecha de arriba queda como fecha de compra.</span>
+              )}
+            </div>
+          )}
+          <div className="field full row" style={{ gap: 4 }}>
+            {!showCharge && (
+              <button type="button" className="btn btn-ghost btn-sm" style={{ paddingLeft: 0 }} onClick={() => setShowCharge(true)}>
+                + Se paga en otra fecha
+              </button>
+            )}
           </div>
           <div className="field full">
             {showNotes ? (

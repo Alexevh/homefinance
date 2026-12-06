@@ -21,7 +21,7 @@ import {
   type CsvTable,
   type ParsedRow,
 } from '../domain/bankImport';
-import { formatDate, monthOf, todayISO } from '../domain/dates';
+import { formatDate, formatMonth, monthOf, todayISO } from '../domain/dates';
 import { convertToPrimary, rateToInput } from '../domain/fx';
 import { formatMoney, formatMoneyIn } from '../domain/money';
 import type { OperationType } from '../domain/types';
@@ -65,6 +65,9 @@ export function ImportPage() {
   /** Cuotas: registrarlas en la fecha del resumen o en la de la compra original. */
   const [installmentMode, setInstallmentMode] = useState<'statement' | 'purchase'>('purchase');
   const [statementDate, setStatementDate] = useState(today);
+  /** Contabilizar en la fecha de pago (p. ej. resumen de tarjeta que se paga este mes). */
+  const [useCharge, setUseCharge] = useState(false);
+  const [paymentDate, setPaymentDate] = useState(today);
 
   // Resultado de la lectura + opciones de revisión
   const [parsed, setParsed] = useState<{ rows: ParsedRow[]; ignored: number } | null>(null);
@@ -82,6 +85,10 @@ export function ImportPage() {
     // Con columnas débito/crédito el signo es seguro: débito (negativo) = gasto.
     setNegIsExpense(debitCredit ? true : negativesAreExpenses(out.rows));
     setInstallmentMode(installmentsUsePurchaseDates(out.rows) ? 'statement' : 'purchase');
+    // Parece un resumen de tarjeta (cuotas, pagos de tarjeta o compras en dólares con dos importes):
+    // por defecto se contabiliza en la fecha de pago.
+    setUseCharge(out.rows.some((r) => r.installment || isCardPayment(r.description) || (r.amountsInLine >= 2 && r.currency === 'USD')));
+    setPaymentDate(today);
     setStatementDate(latestDate(out.rows) ?? today);
   }
 
@@ -140,17 +147,19 @@ export function ImportPage() {
       const description = e.description ?? r.description;
       const suggestion = suggest(description, type);
       const categoryId = e.categoryId && categories.some((c) => c.id === e.categoryId && c.type === type) ? e.categoryId : suggestion.categoryId;
-      const date = r.installment && installmentMode === 'statement' ? statementDate : r.date;
+      // Con fecha de pago, se conserva la fecha original de compra; si no, las cuotas pueden ir a la fecha del resumen.
+      const date = !useCharge && r.installment && installmentMode === 'statement' ? statementDate : r.date;
+      const chargeDate = useCharge && paymentDate !== date ? paymentDate : undefined;
       const duplicate = isLikelyDuplicate(operations, { date, amount: r.amount, currency, description }, primary);
       // El pago de la tarjeta no es un ingreso ni un gasto nuevo: se desmarca por defecto.
       const payment = isCardPayment(description);
       return {
-        i, r, date, currency, type, description, categoryId, duplicate, payment,
+        i, r, date, chargeDate, currency, type, description, categoryId, duplicate, payment,
         matched: !!e.categoryId || suggestion.matched,
         include: e.include ?? (!duplicate && !payment),
       };
     });
-  }, [parsed, edits, defaultCurrency, negIsExpense, suggest, categories, operations, primary, currencies, installmentMode, statementDate]);
+  }, [parsed, edits, defaultCurrency, negIsExpense, suggest, categories, operations, primary, currencies, installmentMode, statementDate, useCharge, paymentDate]);
   const hasInstallments = parsed?.rows.some((r) => r.installment) ?? false;
 
   const selected = items.filter((it) => it.include);
@@ -179,12 +188,13 @@ export function ImportPage() {
           fx,
           categoryId: it.categoryId,
           date: it.date,
+          chargeDate: it.chargeDate,
           notes: 'Importado',
         };
       });
       const n = await addOperations(inputs);
       toast(`${n} movimientos importados`);
-      const lastMonth = selected.map((it) => monthOf(it.date)).sort().pop();
+      const lastMonth = selected.map((it) => monthOf(it.chargeDate ?? it.date)).sort().pop();
       navigate(lastMonth ? `/movimientos?mes=${lastMonth}` : '/movimientos');
     } catch {
       setBusy(false);
@@ -305,7 +315,19 @@ export function ImportPage() {
                       <option value="neg">En negativo (cuenta bancaria)</option>
                     </select>
                   </div>
-                  {hasInstallments && (
+                  <div className="field" style={{ width: 'auto' }}>
+                    <label htmlFor="imp-charge">Contabilizar en</label>
+                    <div className="row" style={{ flexWrap: 'nowrap' }}>
+                      <select id="imp-charge" className="select" style={{ width: 'auto' }} value={useCharge ? 'payment' : 'purchase'} onChange={(e) => setUseCharge(e.target.value === 'payment')}>
+                        <option value="payment">La fecha de pago</option>
+                        <option value="purchase">La fecha de cada movimiento</option>
+                      </select>
+                      {useCharge && (
+                        <input type="date" className="input" style={{ width: 'auto' }} value={paymentDate} aria-label="Fecha de pago" onChange={(e) => e.target.value && setPaymentDate(e.target.value)} />
+                      )}
+                    </div>
+                  </div>
+                  {hasInstallments && !useCharge && (
                     <div className="field" style={{ width: 'auto' }}>
                       <label htmlFor="imp-inst">Fecha de las cuotas</label>
                       <div className="row" style={{ flexWrap: 'nowrap' }}>
@@ -333,6 +355,12 @@ export function ImportPage() {
                   )}
                 </div>
 
+                {useCharge && (
+                  <p className="small muted" style={{ marginTop: -6, marginBottom: 12 }}>
+                    Cada movimiento conserva su fecha de compra (para consultarlo después), pero se cuenta en los gastos de{' '}
+                    {formatMonth(monthOf(paymentDate)).toLowerCase()}, cuando pagás la tarjeta.
+                  </p>
+                )}
                 {multiAmount && source === 'text' && (
                   <div className="alert warning" style={{ marginBottom: 12 }}>
                     <IconAlert width={18} height={18} style={{ flex: 'none' }} />
@@ -352,7 +380,7 @@ export function ImportPage() {
                             onChange={(e) => setEdits((ed) => Object.fromEntries(items.map((it) => [it.i, { ...ed[it.i], include: e.target.checked }])))}
                           />
                         </th>
-                        <th>Fecha</th>
+                        <th>{useCharge ? 'Fecha de compra' : 'Fecha'}</th>
                         <th>Descripción</th>
                         <th className="num">Importe</th>
                         <th>Tipo</th>

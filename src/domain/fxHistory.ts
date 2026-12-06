@@ -4,6 +4,7 @@
  */
 import { monthOf } from './dates';
 import { quotePair } from './fx';
+import { opDate } from './analytics';
 import type { Cents, ISODate, MonthKey, Operation } from './types';
 
 export interface RatePoint {
@@ -23,11 +24,11 @@ function pairOps(ops: Operation[], primary: string, secondary: string): Operatio
 export function rateHistory(ops: Operation[], primary: string, secondary: string, from?: ISODate, to?: ISODate): RatePoint[] {
   const byDay = new Map<ISODate, { sum: number; count: number }>();
   for (const o of pairOps(ops, primary, secondary)) {
-    if ((from && o.date < from) || (to && o.date > to)) continue;
-    const d = byDay.get(o.date) ?? { sum: 0, count: 0 };
+    if ((from && opDate(o) < from) || (to && opDate(o) > to)) continue;
+    const d = byDay.get(opDate(o)) ?? { sum: 0, count: 0 };
     d.sum += o.rate!;
     d.count += 1;
-    byDay.set(o.date, d);
+    byDay.set(opDate(o), d);
   }
   return [...byDay.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
@@ -76,8 +77,8 @@ export function monthlyFxCost(ops: Operation[], primary: string, secondary: stri
   const acc = new Map<MonthKey, { original: number; converted: number; count: number }>();
   for (const o of ops) {
     if (o.type !== 'expense' || o.currency !== secondary || o.originalAmount == null) continue;
-    if ((from && o.date < from) || (to && o.date > to)) continue;
-    const m = monthOf(o.date);
+    if ((from && opDate(o) < from) || (to && opDate(o) > to)) continue;
+    const m = monthOf(opDate(o));
     const a = acc.get(m) ?? { original: 0, converted: 0, count: 0 };
     a.original += o.originalAmount;
     a.converted += o.amount;

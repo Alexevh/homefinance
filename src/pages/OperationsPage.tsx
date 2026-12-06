@@ -1,12 +1,12 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { IconPlus, IconUpload } from '../components/Icons';
 import { OperationList } from '../components/OperationList';
-import { Empty, MonthPicker } from '../components/ui';
+import { Empty, Modal, MonthPicker } from '../components/ui';
 import { filterOperations, sortByDateDesc, totals } from '../domain/analytics';
-import { currentMonth, formatMonth, isValidMonth, monthEnd, monthStart, todayISO, monthOf } from '../domain/dates';
+import { currentMonth, formatMonth, isValidISODate, isValidMonth, monthEnd, monthStart, todayISO, monthOf } from '../domain/dates';
 import { formatMoney } from '../domain/money';
-import type { OperationType } from '../domain/types';
+import type { Operation, OperationType } from '../domain/types';
 import { useFinanceStore } from '../store/useFinanceStore';
 
 export function OperationsPage() {
@@ -45,6 +45,7 @@ export function OperationsPage() {
     [operations, type, categoryId, search, month, all],
   );
   const t = totals(filtered);
+  const [chargeFor, setChargeFor] = useState<Operation[] | null>(null);
 
   const categoryOptions = categories
     .filter((c) => type === 'all' || c.type === type)
@@ -113,6 +114,11 @@ export function OperationsPage() {
 
         <div className="row small" style={{ gap: 16, color: 'var(--text-2)', marginBottom: 4 }}>
           <span>{filtered.length} movimientos {all ? '' : `en ${formatMonth(month).toLowerCase()}`}</span>
+          {filtered.length > 0 && (
+            <button className="btn btn-sm btn-ghost" onClick={() => setChargeFor(filtered)} title="Para compras con tarjeta que se pagan en otro mes">
+              Asignar fecha de pago…
+            </button>
+          )}
           <span className="spacer" />
           {type !== 'expense' && <span>Ingresos: <strong className="positive">{formatMoney(t.income)}</strong></span>}
           {type !== 'income' && <span>Gastos: <strong className="negative">{formatMoney(t.expense)}</strong></span>}
@@ -135,6 +141,60 @@ export function OperationsPage() {
           <OperationList operations={filtered} groupByDay />
         )}
       </div>
+      {chargeFor && <ChargeDateDialog operations={chargeFor} onClose={() => setChargeFor(null)} />}
     </>
+  );
+}
+
+/** Asigna una fecha de pago a varios movimientos (p. ej. compras con tarjeta que se pagan este mes). */
+function ChargeDateDialog({ operations, onClose }: { operations: Operation[]; onClose: () => void }) {
+  const setChargeDate = useFinanceStore((s) => s.setChargeDate);
+  const toast = useFinanceStore((s) => s.toast);
+  const [date, setDate] = useState(todayISO());
+  const [onlyImported, setOnlyImported] = useState(operations.some((o) => o.notes === 'Importado'));
+  const target = onlyImported ? operations.filter((o) => o.notes === 'Importado') : operations;
+  const withCharge = target.filter((o) => o.chargeDate).length;
+
+  async function apply(value: string | null) {
+    await setChargeDate(target.map((o) => o.id), value);
+    toast(value ? `Fecha de pago asignada a ${target.length} movimientos` : `Fecha de pago quitada de ${target.length} movimientos`);
+    onClose();
+  }
+
+  return (
+    <Modal
+      title="Asignar fecha de pago"
+      onClose={onClose}
+      width={460}
+      footer={
+        <>
+          {withCharge > 0 && (
+            <button className="btn btn-danger" style={{ marginRight: 'auto' }} onClick={() => apply(null)}>Quitar fecha de pago</button>
+          )}
+          <button className="btn" onClick={onClose}>Cancelar</button>
+          <button className="btn btn-primary" disabled={!isValidISODate(date) || target.length === 0} onClick={() => apply(date)}>
+            Asignar a {target.length}
+          </button>
+        </>
+      }
+    >
+      <div className="stack" style={{ gap: 14 }}>
+        <p className="small" style={{ color: 'var(--text-2)' }}>
+          Los movimientos conservan su fecha original (de compra), pero se contabilizan en la fecha de pago: por ejemplo, las
+          compras con tarjeta del mes pasado que pagás este mes.
+        </p>
+        <div className="field" style={{ maxWidth: 220 }}>
+          <label htmlFor="bulk-charge">Fecha de pago</label>
+          <input id="bulk-charge" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+        </div>
+        {operations.some((o) => o.notes === 'Importado') && operations.some((o) => o.notes !== 'Importado') && (
+          <label className="row" style={{ flexWrap: 'nowrap', cursor: 'pointer' }}>
+            <input type="checkbox" checked={onlyImported} onChange={(e) => setOnlyImported(e.target.checked)} />
+            <span className="small">Solo los importados ({operations.filter((o) => o.notes === 'Importado').length} de {operations.length})</span>
+          </label>
+        )}
+        <p className="small muted">Se aplica a los {target.length} movimientos que estás viendo con los filtros actuales.</p>
+      </div>
+    </Modal>
   );
 }
