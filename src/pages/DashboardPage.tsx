@@ -19,8 +19,8 @@ import {
   type Projection,
 } from '../domain/analytics';
 import { addMonths, currentMonth, formatMonth, isValidMonth, monthOf, todayISO } from '../domain/dates';
-import { formatMoney, formatPercent, getPrimaryCurrency } from '../domain/money';
-import type { Cents, MonthKey } from '../domain/types';
+import { formatMoney, formatMoneyIn, formatPercent, getPrimaryCurrency } from '../domain/money';
+import type { Cents, MonthKey, Operation } from '../domain/types';
 import { useFinanceStore } from '../store/useFinanceStore';
 
 export function DashboardPage() {
@@ -212,7 +212,8 @@ function ProjectionCard({ projection: p, funds }: { projection: Projection; fund
       {p.status === 'nodata' && (
         <>
           <Empty>
-            No hay gastos registrados en {prevName} para comparar, así que todavía no se puede proyectar el cierre de este mes.
+            Para proyectar el cierre, marcá tus gastos fijos (UTE, alquiler, gastos comunes…) con la casilla “Gasto fijo” al
+            registrarlos. Desde el mes siguiente vas a ver cuáles te faltan pagar y cuánto suman.
           </Empty>
           <ProjectionStats p={p} funds={funds} />
           {p.dailyAllowance != null && (
@@ -230,12 +231,26 @@ function ProjectionCard({ projection: p, funds }: { projection: Projection; fund
 }
 
 function ProjectionBody({ p, projected, funds, prevName }: { p: Projection; projected: Cents; funds: Cents; prevName: string }) {
+  const categories = useFinanceStore((s) => s.categories);
+  const openQuickAdd = useFinanceStore((s) => s.openQuickAdd);
   const live = p.status === 'live';
   const scale = Math.max(projected, funds, p.spent, 1);
   const over = funds > 0 && projected > funds;
+  const catName = (id: string) => categories.find((c) => c.id === id)?.name ?? '';
+
+  function register(o: Operation) {
+    const last = o.currency && o.originalAmount != null ? formatMoneyIn(o.originalAmount, o.currency) : formatMoney(o.amount);
+    openQuickAdd({
+      // El importe queda vacío: el gasto es fijo, pero el monto puede variar de un mes a otro.
+      preset: { type: 'expense', description: o.description, categoryId: o.categoryId, recurring: true, date: todayISO() },
+      presetCurrency: o.currency,
+      hint: `En ${prevName} fueron ${last}.`,
+    });
+  }
+
   return (
     <>
-      <div className="kpi-label">{live ? 'Gasto estimado al finalizar el mes' : 'Gasto total del mes'}</div>
+      <div className="kpi-label">{live ? 'Gasto previsto al finalizar el mes' : 'Gasto total del mes'}</div>
       <div className={`kpi-value ${over ? 'negative' : ''}`}>{formatMoney(projected)}</div>
       <div className="proj-bar" aria-hidden>
         {live && <div className={`projected ${over ? 'over' : ''}`} style={{ width: `${(projected / scale) * 100}%` }} />}
@@ -243,24 +258,47 @@ function ProjectionBody({ p, projected, funds, prevName }: { p: Projection; proj
         {funds > 0 && <div className="limit" style={{ left: `calc(${(funds / scale) * 100}% - 1px)` }} title="Fondos disponibles" />}
       </div>
       <div className="small muted">
-        Barra sólida: gastado · {live ? 'rayada: proyección · ' : ''}
+        Barra sólida: gastado · {live ? 'rayada: con fijos pendientes · ' : ''}
         {funds > 0 ? 'línea: fondos del mes' : 'sin fondos registrados'}
       </div>
       <ProjectionStats p={p} funds={funds} />
       {live && (
-        <p className="small" style={{ marginTop: 12, color: 'var(--text-2)' }}>
-          Lo gastado hasta hoy más lo que gastaste en {prevName} del día {p.comparedDay + 1} a fin de mes (
-          {formatMoney(p.previousRest)}).{' '}
-          {funds > 0 &&
-            (over ? (
-              <span className="negative">Si el resto del mes se parece al anterior, superarías tus fondos por {formatMoney(projected - funds)}.</span>
-            ) : (
-              <>Te quedarían aprox. <strong>{formatMoney(funds - projected)}</strong> al cierre.</>
-            ))}
-          {p.dailyAllowance != null && (
-            <> Para no exceder tus fondos podés gastar hasta <strong>{formatMoney(p.dailyAllowance)}</strong> por día.</>
+        <>
+          <p className="small" style={{ marginTop: 12, color: 'var(--text-2)' }}>
+            Lo gastado hasta hoy más los gastos fijos de {prevName} que todavía no registraste este mes
+            {p.pending.length ? ` (≈ ${formatMoney(p.pendingTotal)}, con los importes del mes pasado)` : ''}.{' '}
+            {funds > 0 &&
+              (over ? (
+                <span className="negative">Superarías tus fondos por {formatMoney(projected - funds)}.</span>
+              ) : (
+                <>Te quedarían aprox. <strong>{formatMoney(funds - projected)}</strong> al cierre.</>
+              ))}
+            {p.dailyAllowance != null && (
+              <> Para no exceder tus fondos podés gastar hasta <strong>{formatMoney(p.dailyAllowance)}</strong> por día en gastos variables.</>
+            )}
+          </p>
+          {p.pending.length > 0 ? (
+            <>
+              <h3 style={{ margin: '14px 0 4px' }}>Gastos fijos pendientes</h3>
+              <ul className="op-list">
+                {p.pending.map((o) => (
+                  <li key={o.id} className="op-item" style={{ gridTemplateColumns: '1fr auto auto' }}>
+                    <div className="op-main">
+                      <div className="op-desc">{o.description}</div>
+                      <div className="op-meta">{catName(o.categoryId)} · mes pasado</div>
+                    </div>
+                    <span className="op-amount muted" style={{ fontWeight: 500 }}>
+                      ≈ {o.currency && o.originalAmount != null ? formatMoneyIn(o.originalAmount, o.currency) : formatMoney(o.amount)}
+                    </span>
+                    <button className="btn btn-sm" onClick={() => register(o)}>Registrar</button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="small positive" style={{ marginTop: 8 }}>Ya registraste todos los gastos fijos del mes pasado.</p>
           )}
-        </p>
+        </>
       )}
     </>
   );

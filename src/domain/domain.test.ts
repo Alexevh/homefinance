@@ -153,34 +153,44 @@ describe('resumen del mes', () => {
     expect(rows[30].previous).toBeNull(); // noviembre tiene 30 días
   });
 
-  it('proyecta contra el mes anterior: gastado hasta hoy + resto del mes anterior', () => {
+  it('sin gastos fijos marcados el mes anterior no proyecta', () => {
     const p = projectMonth(ops, '2026-12', '2026-12-05', 10000000);
-    expect(p.status).toBe('live');
-    expect(p.comparedDay).toBe(5);
-    // noviembre después del día 5: 50.000; diciembre hasta hoy: 35.000
-    expect(p.previousRest).toBe(5000000);
-    expect(p.projected).toBe(3500000 + 5000000);
+    expect(p.status).toBe('nodata');
+    expect(p.projected).toBeNull();
     expect(projectMonth(ops, '2026-11', '2026-12-05', 0)).toMatchObject({ status: 'closed', projected: 6000000 });
     expect(projectMonth(ops, '2027-01', '2026-12-05', 0)).toMatchObject({ status: 'future', projected: null });
   });
 
-  it('no proyecta si el mes anterior no tiene gastos', () => {
-    const p = projectMonth(ops.filter((o) => o.date >= '2026-12-01'), '2026-12', '2026-12-05', 10000000);
-    expect(p.status).toBe('nodata');
-    expect(p.projected).toBeNull();
+  it('proyecta gastado + gastos fijos del mes anterior aún no registrados', () => {
+    const fixed = [
+      op({ amount: 12000, date: '2026-11-08', description: 'UTE noviembre', categoryId: 'exp-servicios', recurring: true }),
+      op({ amount: 15000, date: '2026-11-10', description: 'Gastos comunes', categoryId: 'exp-vivienda', recurring: true }),
+      op({ amount: 3000, date: '2026-11-12', description: 'Antel', categoryId: 'exp-servicios', recurring: true }),
+      op({ amount: 50000, date: '2026-11-20', description: 'Supermercado', categoryId: 'exp-alimentos' }), // variable: no cuenta
+      // diciembre: ya se pagó Antel (otro importe) y UTE con otra descripción
+      op({ amount: 3500, date: '2026-12-02', description: 'ANTEL', categoryId: 'exp-servicios' }),
+      op({ amount: 20000, date: '2026-12-03', description: 'Compras', categoryId: 'exp-alimentos' }),
+    ];
+    const p = projectMonth(fixed, '2026-12', '2026-12-05', 100000);
+    expect(p.status).toBe('live');
+    expect(p.pending.map((o) => o.description)).toEqual(['UTE noviembre', 'Gastos comunes']);
+    expect(p.pendingTotal).toBe(27000);
+    expect(p.projected).toBe(3500 + 20000 + 27000);
+    // al registrar la UTE de diciembre (otro importe), deja de estar pendiente
+    const withUte = [...fixed, op({ amount: 13000, date: '2026-12-05', description: 'UTE diciembre', categoryId: 'exp-servicios' })];
+    expect(projectMonth(withUte, '2026-12', '2026-12-05', 0).pending.map((o) => o.description)).toEqual(['Gastos comunes']);
+    // por categoría (usando la disponibilidad del total)
+    const servicios = fixed.filter((o) => o.categoryId === 'exp-servicios');
+    expect(projectMonth(servicios, '2026-12', '2026-12-05', 0, fixed).projected).toBe(3500 + 12000);
   });
 
-  it('nunca proyecta menos que lo ya registrado (gastos con fecha futura)', () => {
-    const scheduled = [op({ amount: 100, date: '2026-11-02' }), op({ amount: 900000, date: '2026-12-28' })];
-    expect(projectMonth(scheduled, '2026-12', '2026-12-05', 0).projected).toBe(900000);
-  });
-
-  it('proyecta una categoría usando la disponibilidad del total', () => {
-    const all = [op({ amount: 1000, date: '2026-11-10', categoryId: 'exp-otros' }), op({ amount: 500, date: '2026-12-02' })];
-    const cat = all.filter((o) => o.categoryId === 'exp-alimentos');
-    // la categoría no tuvo gastos en noviembre, pero el mes anterior sí tiene datos => resto 0
-    expect(projectMonth(cat, '2026-12', '2026-12-05', 0, all)).toMatchObject({ status: 'live', projected: 500 });
-    expect(projectMonth(cat, '2026-12', '2026-12-05', 0).status).toBe('nodata');
+  it('un mismo gasto del mes actual no cubre dos fijos distintos', () => {
+    const two = [
+      op({ amount: 100, date: '2026-11-01', description: 'Cuota club', categoryId: 'exp-otros', recurring: true }),
+      op({ amount: 100, date: '2026-11-02', description: 'Cuota club', categoryId: 'exp-otros', recurring: true }),
+      op({ amount: 100, date: '2026-12-01', description: 'Cuota club', categoryId: 'exp-otros' }),
+    ];
+    expect(projectMonth(two, '2026-12', '2026-12-05', 0).pending).toHaveLength(1);
   });
 
   it('saldo de cierre', () => {

@@ -186,34 +186,78 @@ export function dailyComparison(ops: Operation[], month: MonthKey, today: ISODat
 
 export interface Projection {
   /**
-   * 'live' = mes en curso con proyección, 'nodata' = mes en curso sin mes anterior para comparar,
+   * 'live' = mes en curso con proyección, 'nodata' = mes en curso sin gastos fijos marcados el mes anterior,
    * 'closed' = mes cerrado (valor real), 'future' = aún no comenzó.
    */
   status: 'live' | 'nodata' | 'closed' | 'future';
   spent: Cents;
   elapsed: number;
   daysInMonth: number;
-  /** Gasto estimado al cierre (solo 'live'; en 'closed' es el gasto real). */
+  /** Gasto previsto al cierre = gastado + gastos fijos pendientes (solo 'live'; en 'closed' es el gasto real). */
   projected: Cents | null;
-  /** Mes usado como referencia. */
+  /** Mes usado como referencia para los gastos fijos. */
   previousMonth: MonthKey;
-  /** Día del mes anterior hasta el que se comparó (mismo día, acotado a su largo). */
-  comparedDay: number;
-  /** Lo que se gastó el mes anterior después de `comparedDay`. */
-  previousRest: Cents;
+  /** Gastos fijos del mes anterior que todavía no se registraron este mes. */
+  pending: Operation[];
+  pendingTotal: Cents;
   /** Ritmo diario promedio (dato real). */
   dailyRate: Cents;
-  /** Gasto diario disponible para no superar los fondos en lo que resta del mes (dato real, no estimación). */
+  /** Gasto diario disponible en lo que resta del mes, descontando los fijos pendientes (dato real, no estimación). */
   dailyAllowance: Cents | null;
 }
 
+/** Descripción normalizada para comparar: minúsculas, sin acentos, números ni signos. */
+function recurringKey(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
- * Proyección al cierre del mes, siempre contra el mes anterior:
- * lo gastado hasta hoy + lo que se gastó el mes anterior desde el mismo día hasta fin de mes.
- * Si el mes anterior no tiene gastos registrados no se proyecta (mejor sin dato que un dato malo).
+ * ¿`b` es el mismo gasto fijo que `a`? Misma categoría y misma descripción normalizada,
+ * o misma primera palabra significativa ("UTE noviembre" ≈ "UTE diciembre").
+ */
+export function sameRecurring(a: Operation, b: Operation): boolean {
+  if (a.categoryId !== b.categoryId) return false;
+  const ka = recurringKey(a.description);
+  const kb = recurringKey(b.description);
+  if (ka && ka === kb) return true;
+  const fa = ka.split(' ')[0] ?? '';
+  return fa.length >= 3 && fa === (kb.split(' ')[0] ?? '');
+}
+
+/** Gastos fijos del mes anterior que todavía no tienen su equivalente registrado en `month`. */
+export function pendingRecurring(ops: Operation[], month: MonthKey): Operation[] {
+  const prev = addMonths(month, -1);
+  const previous = ops.filter((o) => o.type === 'expense' && o.recurring && monthOf(opDate(o)) === prev);
+  const current = ops.filter((o) => o.type === 'expense' && monthOf(opDate(o)) === month);
+  const used = new Set<string>();
+  const pending: Operation[] = [];
+  for (const p of previous) {
+    // Cada gasto del mes actual cubre a lo sumo un fijo del mes anterior.
+    const match = current.find((c) => !used.has(c.id) && sameRecurring(p, c));
+    if (match) used.add(match.id);
+    else pending.push(p);
+  }
+  return pending;
+}
+
+/** ¿El mes anterior tiene gastos marcados como fijos? Sin eso no hay base para proyectar. */
+export function hasRecurringIn(ops: Operation[], month: MonthKey): boolean {
+  return ops.some((o) => o.type === 'expense' && o.recurring && monthOf(opDate(o)) === month);
+}
+
+/**
+ * Proyección al cierre del mes: lo gastado hasta hoy + los gastos fijos del mes anterior que aún no
+ * se registraron este mes (UTE, alquiler, gastos comunes…). Si el mes anterior no tiene gastos fijos
+ * marcados, no se proyecta (mejor sin dato que un dato malo).
  *
- * `reference` define si existe un mes anterior con datos (por defecto, las mismas operaciones).
- * Permite proyectar una sola categoría usando la disponibilidad de datos del total.
+ * `reference` define si hay gastos fijos en el mes anterior (por defecto, las mismas operaciones):
+ * permite proyectar una categoría usando la disponibilidad de datos del total.
  */
 export function projectMonth(
   ops: Operation[],
@@ -226,24 +270,21 @@ export function projectMonth(
   const elapsed = elapsedDays(month, today);
   const spent = totals(operationsInMonth(ops, month)).expense;
   const previousMonth = addMonths(month, -1);
-  const comparedDay = Math.min(elapsed, daysInMonth(previousMonth));
-  const base = { spent, elapsed, daysInMonth: dim, previousMonth, comparedDay, previousRest: 0 };
+  const base = { spent, elapsed, daysInMonth: dim, previousMonth, pending: [] as Operation[], pendingTotal: 0 };
   if (elapsed === 0) return { ...base, status: 'future', projected: null, dailyRate: 0, dailyAllowance: null };
-  const dailyRate = Math.round(spent / elapsed);
+  const dailyRate = Math.round(expenseUpToDay(ops, month, elapsed) / elapsed);
   if (elapsed >= dim) return { ...base, status: 'closed', projected: spent, dailyRate, dailyAllowance: null };
 
   const remainingDays = dim - elapsed + 1; // incluye hoy
-  const dailyAllowance = funds > 0 ? Math.max(0, Math.floor((funds - spent) / remainingDays)) : null;
-  const spentToDate = expenseUpToDay(ops, month, elapsed);
-  const rateToDate = Math.round(spentToDate / elapsed);
-
-  const hasPrevious = totals(operationsInMonth(reference, previousMonth)).expense > 0;
-  if (!hasPrevious) return { ...base, status: 'nodata', projected: null, dailyRate: rateToDate, dailyAllowance };
-
-  const previousRest = totals(operationsInMonth(ops, previousMonth)).expense - expenseUpToDay(ops, previousMonth, comparedDay);
-  // Los gastos ya cargados con fecha futura dentro del mes cuentan: la proyección nunca es menor que lo registrado.
-  const projected = Math.max(spent, spentToDate + previousRest);
-  return { ...base, status: 'live', projected, previousRest, dailyRate: rateToDate, dailyAllowance };
+  if (!hasRecurringIn(reference, previousMonth)) {
+    const dailyAllowance = funds > 0 ? Math.max(0, Math.floor((funds - spent) / remainingDays)) : null;
+    return { ...base, status: 'nodata', projected: null, dailyRate, dailyAllowance };
+  }
+  const pending = pendingRecurring(ops, month);
+  const pendingTotal = pending.reduce((s, o) => s + o.amount, 0);
+  const projected = spent + pendingTotal;
+  const dailyAllowance = funds > 0 ? Math.max(0, Math.floor((funds - projected) / remainingDays)) : null;
+  return { ...base, status: 'live', projected, pending, pendingTotal, dailyRate, dailyAllowance };
 }
 
 export interface MonthlyTotalsRow extends Totals {

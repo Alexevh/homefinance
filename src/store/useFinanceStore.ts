@@ -34,6 +34,8 @@ export interface OperationInput {
   date: ISODate;
   /** Fecha de pago opcional (se contabiliza en esa fecha). */
   chargeDate?: ISODate;
+  /** Gasto fijo mensual. */
+  recurring?: boolean;
   notes?: string;
   /** Si se registró en otra moneda: moneda, importe original y cotización. */
   fx?: { currency: string; originalAmount: Cents; rate: number };
@@ -59,6 +61,10 @@ export interface QuickAddState {
   open: boolean;
   editing?: Operation;
   preset?: Partial<OperationInput>;
+  /** Moneda inicial del formulario (p. ej. la del gasto fijo del mes pasado). */
+  presetCurrency?: string;
+  /** Texto de ayuda bajo el importe (p. ej. el importe del mes pasado). */
+  hint?: string;
 }
 
 interface Toast {
@@ -104,7 +110,7 @@ interface FinanceState extends AppData {
   /** Pospone el recordatorio de respaldo un día. */
   snoozeBackup(): Promise<void>;
 
-  openQuickAdd(opts?: { editing?: Operation; preset?: Partial<OperationInput> }): void;
+  openQuickAdd(opts?: { editing?: Operation; preset?: Partial<OperationInput>; presetCurrency?: string; hint?: string }): void;
   closeQuickAdd(): void;
   toast(message: string, kind?: Toast['kind']): void;
   dismissToast(id: number): void;
@@ -176,6 +182,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         categoryId: input.categoryId,
         date: input.date,
         ...(input.chargeDate && input.chargeDate !== input.date ? { chargeDate: input.chargeDate } : {}),
+        ...(input.recurring && input.type === 'expense' ? { recurring: true } : {}),
         notes: input.notes?.trim() || undefined,
         ...(input.fx ? { currency: input.fx.currency, originalAmount: input.fx.originalAmount, rate: input.fx.rate } : {}),
         createdAt: existing?.createdAt ?? now,
@@ -206,6 +213,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         categoryId: input.categoryId,
         date: input.date,
         ...(input.chargeDate && input.chargeDate !== input.date ? { chargeDate: input.chargeDate } : {}),
+        ...(input.recurring && input.type === 'expense' ? { recurring: true } : {}),
         notes: input.notes?.trim() || undefined,
         ...(input.fx ? { currency: input.fx.currency, originalAmount: input.fx.originalAmount, rate: input.fx.rate } : {}),
         createdAt: now,
@@ -443,7 +451,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
     },
 
     openQuickAdd(opts) {
-      set({ quickAdd: { open: true, editing: opts?.editing, preset: opts?.preset } });
+      set({ quickAdd: { open: true, editing: opts?.editing, preset: opts?.preset, presetCurrency: opts?.presetCurrency, hint: opts?.hint } });
     },
     closeQuickAdd() {
       set({ quickAdd: { open: false } });

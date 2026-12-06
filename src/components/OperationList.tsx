@@ -43,6 +43,7 @@ export function OperationList({ operations, groupByDay = false, limit }: { opera
           <div className="op-meta">
             {c ? c.name : 'Sin categoría'}
             {c?.archived ? ' (eliminada)' : ''}
+            {o.recurring ? ' · fijo' : ''}
             {!groupByDay && ` · ${formatShortDate(d)}`}
             {o.chargeDate && ` · compra ${formatShortDate(o.date)}`}
             {o.notes ? ` · ${o.notes}` : ''}

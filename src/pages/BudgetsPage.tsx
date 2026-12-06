@@ -61,10 +61,10 @@ function BudgetEditor({ month }: { month: MonthKey }) {
   const elapsed = elapsedDays(month, today);
   const dim = daysInMonth(month);
   const isLive = elapsed > 0 && elapsed < dim;
-  // Solo se proyecta si el mes anterior tiene gastos registrados (mismo criterio que el dashboard).
+  // Solo se proyecta si el mes anterior tiene gastos fijos marcados (mismo criterio que el dashboard).
   const canProject = isLive && projectMonth(operations, month, today, 0).status === 'live';
 
-  /** Proyección por categoría contra el mes anterior. */
+  /** Proyección por categoría: gastado + fijos pendientes de esa categoría. */
   const projectionFor = (catId: string): Cents | null => {
     if (!canProject) return null;
     return projectMonth(operations.filter((o) => o.categoryId === catId), month, today, 0, operations).projected;
@@ -191,8 +191,8 @@ function BudgetEditor({ month }: { month: MonthKey }) {
         </div>
         <p className="small muted" style={{ marginTop: 12 }}>
           Los promedios y proyecciones son <strong>estimaciones</strong> basadas en tu historial; no son valores reales. La proyección
-          suma lo gastado hasta hoy y lo que gastaste el mes anterior en lo que resta del mes.
-          {isLive && !canProject && ' Como el mes anterior no tiene gastos registrados, no se muestran proyecciones.'}
+          suma lo gastado hasta hoy y los gastos fijos del mes anterior que todavía no registraste este mes.
+          {isLive && !canProject && ' Como el mes anterior no tiene gastos marcados como fijos, no se muestran proyecciones.'}
         </p>
       </div>
 

@@ -21,6 +21,7 @@ import {
   type CsvTable,
   type ParsedRow,
 } from '../domain/bankImport';
+import { sameRecurring } from '../domain/analytics';
 import { formatDate, formatMonth, monthOf, todayISO } from '../domain/dates';
 import { convertToPrimary, rateToInput } from '../domain/fx';
 import { formatMoney, formatMoneyIn } from '../domain/money';
@@ -37,6 +38,7 @@ interface RowEdit {
   currency?: string;
   type?: OperationType;
   categoryId?: string;
+  recurring?: boolean;
 }
 
 const EXAMPLE = `03/11/26  TIENDA INGLESA PUNTA CARRETAS   2.350,00
@@ -153,10 +155,13 @@ export function ImportPage() {
       const duplicate = isLikelyDuplicate(operations, { date, amount: r.amount, currency, description }, primary);
       // El pago de la tarjeta no es un ingreso ni un gasto nuevo: se desmarca por defecto.
       const payment = isCardPayment(description);
+      // Gasto fijo: se sugiere si ya hay uno igual marcado como fijo en el historial.
+      const recurring = type === 'expense' && (e.recurring ?? operations.some((o) => o.recurring && sameRecurring(o, { ...o, description, categoryId })));
       return {
         i, r, date, chargeDate, currency, type, description, categoryId, duplicate, payment,
         matched: !!e.categoryId || suggestion.matched,
         include: e.include ?? (!duplicate && !payment),
+        recurring,
       };
     });
   }, [parsed, edits, defaultCurrency, negIsExpense, suggest, categories, operations, primary, currencies, installmentMode, statementDate, useCharge, paymentDate]);
@@ -189,6 +194,7 @@ export function ImportPage() {
           categoryId: it.categoryId,
           date: it.date,
           chargeDate: it.chargeDate,
+          recurring: it.recurring,
           notes: 'Importado',
         };
       });
@@ -385,6 +391,7 @@ export function ImportPage() {
                         <th className="num">Importe</th>
                         <th>Tipo</th>
                         <th>Categoría</th>
+                        <th title="Gasto fijo: se repite todos los meses y se usa para la proyección">Fijo</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -421,6 +428,11 @@ export function ImportPage() {
                               {categoryOptions(it.type).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                             </select>
                             {!it.matched && <div className="small muted">Sin coincidencias previas</div>}
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            {it.type === 'expense' && (
+                              <input type="checkbox" checked={it.recurring} aria-label={`Gasto fijo: ${it.description}`} onChange={(e) => edit(it.i, { recurring: e.target.checked })} />
+                            )}
                           </td>
                         </tr>
                       ))}

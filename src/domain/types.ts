@@ -30,6 +30,8 @@ export interface Operation {
    * tarjeta que se pagan el mes siguiente). `date` se conserva como fecha de la compra.
    */
   chargeDate?: ISODate;
+  /** Gasto fijo que se repite todos los meses (UTE, alquiler, gastos comunes…). Se usa en la proyección. */
+  recurring?: boolean;
   notes?: string;
   /**
    * Solo si la operación se registró en una moneda distinta de la principal:

@@ -24,7 +24,7 @@ export function OperationFormDialog() {
 }
 
 function OperationForm() {
-  const { editing, preset } = useFinanceStore((s) => s.quickAdd);
+  const { editing, preset, presetCurrency, hint } = useFinanceStore((s) => s.quickAdd);
   const categories = useFinanceStore((s) => s.categories);
   const operations = useFinanceStore((s) => s.operations);
   const saveOperation = useFinanceStore((s) => s.saveOperation);
@@ -36,7 +36,9 @@ function OperationForm() {
 
   // Monedas disponibles: principal + secundaria (si está habilitada) + la de la operación editada.
   const currencyOptions = [...new Set([primary, ...(settings.multiCurrency ? [settings.secondaryCurrency] : []), ...(editing?.currency ? [editing.currency] : [])])];
-  const [currency, setCurrency] = useState(editing?.currency ?? primary);
+  const [currency, setCurrency] = useState(
+    editing?.currency ?? (presetCurrency && currencyOptions.includes(presetCurrency) ? presetCurrency : primary),
+  );
   const [rate, setRate] = useState<number | null>(editing?.rate ?? settings.lastRate);
   const [rateRaw, setRateRaw] = useState(() => {
     const r = editing?.rate ?? settings.lastRate;
@@ -58,6 +60,8 @@ function OperationForm() {
   const [showNotes, setShowNotes] = useState(!!editing?.notes);
   const [chargeDate, setChargeDate] = useState(editing?.chargeDate ?? '');
   const [showCharge, setShowCharge] = useState(!!editing?.chargeDate);
+  const [recurring, setRecurring] = useState(editing?.recurring ?? preset?.recurring ?? false);
+  const [recurringTouched, setRecurringTouched] = useState(!!editing || preset?.recurring != null);
 
   const options = useMemo(
     () =>
@@ -67,14 +71,14 @@ function OperationForm() {
     [categories, type, editing?.categoryId],
   );
 
-  /** Descripciones usadas antes (para autocompletar y sugerir categoría). */
+  /** Descripciones usadas antes (para autocompletar y sugerir categoría y si es un gasto fijo). */
   const suggestions = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, { categoryId: string; recurring: boolean }>();
     const sorted = [...operations].sort((a, b) => b.date.localeCompare(a.date));
     for (const o of sorted) {
       if (o.type !== type) continue;
       const key = o.description.trim();
-      if (!map.has(key)) map.set(key, o.categoryId);
+      if (!map.has(key)) map.set(key, { categoryId: o.categoryId, recurring: !!o.recurring });
       if (map.size >= 200) break;
     }
     return map;
@@ -89,8 +93,10 @@ function OperationForm() {
 
   function onDescription(v: string) {
     setDescription(v);
-    const cat = suggestions.get(v.trim());
-    if (cat && !effectiveCategory && categories.some((c) => c.id === cat && !c.archived)) setCategoryId(cat);
+    const s = suggestions.get(v.trim());
+    if (s && !effectiveCategory && categories.some((c) => c.id === s.categoryId && !c.archived)) setCategoryId(s.categoryId);
+    // Si ese gasto ya se marcó como fijo antes, se sugiere marcarlo de nuevo.
+    if (s && !recurringTouched) setRecurring(s.recurring);
   }
 
   function validate(): Errors {
@@ -123,6 +129,7 @@ function OperationForm() {
         categoryId: effectiveCategory,
         date,
         chargeDate: showCharge && chargeDate ? chargeDate : undefined,
+        recurring: type === 'expense' && recurring,
         notes,
       });
       const shown = fx ? `${formatMoneyIn(amount!, currency)} (≈ ${formatMoney(converted)})` : formatMoney(amount!);
@@ -132,6 +139,8 @@ function OperationForm() {
         setAmountRaw('');
         setDescription('');
         setNotes('');
+        setRecurring(false);
+        setRecurringTouched(false);
         setErrors({});
         // Mantiene tipo, categoría y fecha para cargar varios seguidos.
         (document.getElementById('op-amount') as HTMLInputElement | null)?.focus();
@@ -214,7 +223,7 @@ function OperationForm() {
                 setAmountRaw(raw);
               }}
             />
-            {errors.amount && <span className="field-error">{errors.amount}</span>}
+            {errors.amount ? <span className="field-error">{errors.amount}</span> : hint && <span className="small muted">{hint}</span>}
           </div>
           {isForeign && (
             <div className="field full">
@@ -323,6 +332,23 @@ function OperationForm() {
                 <span className="small muted">Por ejemplo, una compra con tarjeta que pagás el mes siguiente: la fecha de arriba queda como fecha de compra.</span>
               )}
             </div>
+          )}
+          {type === 'expense' && (
+            <label className="full row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={recurring}
+                style={{ marginTop: 3 }}
+                onChange={(e) => {
+                  setRecurring(e.target.checked);
+                  setRecurringTouched(true);
+                }}
+              />
+              <span>
+                <span style={{ fontWeight: 500 }}>Gasto fijo</span>
+                <span className="small muted"> · se repite todos los meses (el importe puede variar). Se usa para proyectar el cierre del mes.</span>
+              </span>
+            </label>
           )}
           <div className="field full row" style={{ gap: 4 }}>
             {!showCharge && (
