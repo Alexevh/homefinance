@@ -99,6 +99,7 @@ export async function putBackupMeta(b: BackupMeta): Promise<void> {
 
 export const repo = {
   putOperation: (o: Operation) => db.operations.put(o),
+  putOperations: (ops: Operation[]) => db.operations.bulkPut(ops),
   deleteOperation: (id: string) => db.operations.delete(id),
   putCategory: (c: Category) => db.categories.put(c),
   deleteCategory: (id: string) => db.categories.delete(id),

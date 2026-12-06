@@ -74,6 +74,9 @@ export function SettingsPage() {
             />
           </div>
           <BackupStatus />
+          <p className="small muted" style={{ marginTop: 14 }}>
+            ¿Querés cargar movimientos del banco o la tarjeta? Usá <Link to="/importar">Importar movimientos</Link> (CSV o texto copiado del PDF).
+          </p>
           {importErrors && (
             <div className="alert error" style={{ marginTop: 14 }}>
               <IconAlert width={18} height={18} style={{ flex: 'none' }} />

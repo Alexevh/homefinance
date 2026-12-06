@@ -132,7 +132,7 @@ export function FxCard({ from, to }: { from: ISODate; to: ISODate }) {
                         <td>{formatMonth(m.month)}<div className="small muted">{m.count} gastos</div></td>
                         <td className="num">{formatMoneyIn(m.original, secondary)}</td>
                         <td className="num">{formatMoneyIn(m.converted, primary)}</td>
-                        <td className="num">{formatRate(m.avgRate)}</td>
+                        <td className="num">{m.avgRate.toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                       </tr>
                     ))}
                   </tbody>

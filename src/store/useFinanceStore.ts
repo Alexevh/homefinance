@@ -54,6 +54,8 @@ interface FinanceState extends AppData {
   init(): Promise<void>;
   saveOperation(input: OperationInput): Promise<Operation>;
   deleteOperation(id: string): Promise<void>;
+  /** Alta de varias operaciones de una vez (importación). */
+  addOperations(inputs: OperationInput[]): Promise<number>;
   saveCategory(input: CategoryInput): Promise<Category>;
   /** Archiva si tiene historial; elimina si nunca se usó. */
   deleteCategory(id: string): Promise<'archived' | 'deleted'>;
@@ -157,6 +159,32 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         ...(nextSettings ? { settings: nextSettings } : {}),
       }));
       return op;
+    },
+
+    async addOperations(inputs) {
+      if (inputs.length === 0) return 0;
+      const now = new Date().toISOString();
+      const ops: Operation[] = inputs.map((input) => ({
+        id: newId(),
+        type: input.type,
+        description: input.description.trim(),
+        amount: input.amount,
+        categoryId: input.categoryId,
+        date: input.date,
+        notes: input.notes?.trim() || undefined,
+        ...(input.fx ? { currency: input.fx.currency, originalAmount: input.fx.originalAmount, rate: input.fx.rate } : {}),
+        createdAt: now,
+        updatedAt: now,
+      }));
+      const fxRate = inputs.find((i) => i.fx)?.fx?.rate;
+      const settings = get().settings;
+      const nextSettings = fxRate && fxRate !== settings.lastRate ? { ...settings, lastRate: fxRate } : null;
+      await guarded(async () => {
+        await repo.putOperations(ops);
+        if (nextSettings) await repo.putSettings(nextSettings);
+      });
+      set((s) => ({ operations: [...s.operations, ...ops], ...(nextSettings ? { settings: nextSettings } : {}) }));
+      return ops.length;
     },
 
     async deleteOperation(id) {

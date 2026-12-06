@@ -323,6 +323,9 @@ table.table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .table .num { text-align: right; white-space: nowrap; }
 .table tfoot td { font-weight: 600; border-top: 1px solid var(--border); }
 .table tr.clickable { cursor: pointer; }
+.import-table td { vertical-align: top; }
+.import-table .input, .import-table .select { min-height: 32px; padding: 4px 8px; font-size: 0.88rem; }
+table.table.small { font-size: 0.8rem; }
 .table tr.clickable:hover td { background: var(--surface-2); }
 
 /* ---------- Legend ---------- */

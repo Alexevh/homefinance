@@ -5,6 +5,7 @@ import { BudgetsPage } from './pages/BudgetsPage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { HistoryPage } from './pages/HistoryPage';
+import { ImportPage } from './pages/ImportPage';
 import { OperationsPage } from './pages/OperationsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { useFinanceStore } from './store/useFinanceStore';
@@ -41,6 +42,7 @@ export default function App() {
         <Route element={<Layout />}>
           <Route index element={<DashboardPage />} />
           <Route path="movimientos" element={<OperationsPage />} />
+          <Route path="importar" element={<ImportPage />} />
           <Route path="historial" element={<HistoryPage />} />
           <Route path="presupuestos" element={<BudgetsPage />} />
           <Route path="categorias" element={<CategoriesPage />} />

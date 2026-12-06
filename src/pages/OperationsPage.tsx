@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { IconPlus } from '../components/Icons';
+import { Link, useSearchParams } from 'react-router-dom';
+import { IconPlus, IconUpload } from '../components/Icons';
 import { OperationList } from '../components/OperationList';
 import { Empty, MonthPicker } from '../components/ui';
 import { filterOperations, sortByDateDesc, totals } from '../domain/analytics';
@@ -60,6 +60,7 @@ export function OperationsPage() {
           <p className="subtitle">Registrá, editá y consultá tus ingresos y gastos</p>
         </div>
         <div className="row">
+          <Link to="/importar" className="btn"><IconUpload /> Importar</Link>
           <button className="btn" onClick={() => openQuickAdd({ preset: { type: 'income', date: !all && monthOf(today) !== month ? `${month}-01` : today } })}>
             <IconPlus /> Ingreso
           </button>
