@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { db, loadAll } from '../db/database';
 import { useFinanceStore } from './useFinanceStore';
 
@@ -30,6 +30,29 @@ describe('persistencia (IndexedDB)', () => {
 
     await s.resetAll();
     expect((await loadAll()).operations).toHaveLength(0);
-    db.close();
   });
+
+  it('incluye Impuestos en las categorías precargadas', async () => {
+    const cats = (await loadAll()).categories;
+    expect(cats.find((c) => c.id === 'exp-impuestos')).toMatchObject({ name: 'Impuestos', type: 'expense', archived: false });
+  });
+
+  it('agrega Impuestos una sola vez a instalaciones existentes', async () => {
+    // Simula una instalación anterior: sin la categoría y sin marca de versión.
+    await db.categories.delete('exp-impuestos');
+    await db.meta.clear();
+    expect((await loadAll()).categories.some((c) => c.id === 'exp-impuestos')).toBe(true);
+
+    // Si el usuario la borra, no vuelve a aparecer.
+    await db.categories.delete('exp-impuestos');
+    expect((await loadAll()).categories.some((c) => c.id === 'exp-impuestos')).toBe(false);
+
+    // No duplica si el usuario ya tenía una categoría con ese nombre.
+    await db.meta.clear();
+    await db.categories.put({ id: 'mia', name: 'impuestos', color: '#000000', type: 'expense', archived: false, createdAt: '' });
+    const cats = (await loadAll()).categories;
+    expect(cats.filter((c) => c.name.toLowerCase() === 'impuestos')).toHaveLength(1);
+  });
+
+  afterAll(() => db.close());
 });

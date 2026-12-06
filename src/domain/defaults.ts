@@ -17,6 +17,7 @@ const DEFAULT_EXPENSE: [string, string, string][] = [
   ['exp-vestimenta', 'Vestimenta', '#ec4647'],
   ['exp-hogar', 'Hogar y limpieza', '#0f4a96'],
   ['exp-hijos', 'Hijos y familia', '#8a6d3b'],
+  ['exp-impuestos', 'Impuestos', '#b04fc4'],
   ['exp-otros', 'Otros', '#5f6b7a'],
 ];
 
@@ -33,6 +34,13 @@ export function defaultCategories(): Category[] {
   });
   return [...DEFAULT_EXPENSE.map(mk('expense')), ...DEFAULT_INCOME.map(mk('income'))];
 }
+
+/**
+ * Categorías precargadas agregadas en versiones posteriores, por versión de semilla.
+ * Se incorporan una única vez a instalaciones existentes (si el usuario no tiene ya una igual).
+ */
+export const DEFAULTS_VERSION = 2;
+export const ADDED_DEFAULTS: { version: number; ids: string[] }[] = [{ version: 2, ids: ['exp-impuestos'] }];
 
 export function newId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();

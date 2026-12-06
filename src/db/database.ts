@@ -5,10 +5,17 @@
 import Dexie, { type Table } from 'dexie';
 import type { AppData, Budget, Category, MonthBalance, Operation, Settings } from '../domain/types';
 import { DEFAULT_SETTINGS, normalizeSettings } from '../domain/types';
-import { defaultCategories } from '../domain/defaults';
+import { ADDED_DEFAULTS, DEFAULTS_VERSION, defaultCategories } from '../domain/defaults';
 
 interface SettingsRow extends Settings {
   key: 'settings';
+}
+
+/** Metadatos internos (no se exportan). */
+interface MetaRow {
+  key: 'meta';
+  /** Versión de las categorías precargadas ya aplicada. */
+  defaultsVersion: number;
 }
 
 class FinanceDB extends Dexie {
@@ -17,6 +24,7 @@ class FinanceDB extends Dexie {
   budgets!: Table<Budget, string>;
   monthBalances!: Table<MonthBalance, string>;
   settings!: Table<SettingsRow, string>;
+  meta!: Table<MetaRow, string>;
 
   constructor() {
     super('homefinance');
@@ -27,6 +35,7 @@ class FinanceDB extends Dexie {
       monthBalances: 'month',
       settings: 'key',
     });
+    this.version(2).stores({ meta: 'key' });
   }
 }
 
@@ -34,13 +43,14 @@ export const db = new FinanceDB();
 
 /** Carga todo. En el primer uso siembra las categorías iniciales. */
 export async function loadAll(): Promise<AppData> {
-  return db.transaction('rw', [db.categories, db.operations, db.budgets, db.monthBalances, db.settings], async () => {
+  return db.transaction('rw', [db.categories, db.operations, db.budgets, db.monthBalances, db.settings, db.meta], async () => {
     let settingsRow = await db.settings.get('settings');
     if (!settingsRow) {
       settingsRow = { key: 'settings', ...DEFAULT_SETTINGS };
       await db.settings.put(settingsRow);
       if ((await db.categories.count()) === 0) await db.categories.bulkPut(defaultCategories());
     }
+    await applyNewDefaults();
     const [categories, operations, budgets, monthBalances] = await Promise.all([
       db.categories.toArray(),
       db.operations.toArray(),
@@ -50,6 +60,24 @@ export async function loadAll(): Promise<AppData> {
     const { key: _key, ...stored } = settingsRow;
     return { categories, operations, budgets, monthBalances, settings: normalizeSettings(stored) };
   });
+}
+
+/**
+ * Agrega a instalaciones existentes las categorías precargadas nuevas, una sola vez.
+ * No duplica si ya existe una categoría del mismo tipo y nombre, y no la vuelve a crear si el usuario la borra.
+ */
+async function applyNewDefaults() {
+  const meta = await db.meta.get('meta');
+  const applied = meta?.defaultsVersion ?? 1;
+  if (applied >= DEFAULTS_VERSION) return;
+  const existing = await db.categories.toArray();
+  const defaults = defaultCategories();
+  const toAdd = ADDED_DEFAULTS.filter((a) => a.version > applied)
+    .flatMap((a) => a.ids)
+    .map((id) => defaults.find((c) => c.id === id)!)
+    .filter((d) => !existing.some((c) => c.id === d.id || (c.type === d.type && c.name.trim().toLowerCase() === d.name.toLowerCase())));
+  if (toAdd.length) await db.categories.bulkPut(toAdd);
+  await db.meta.put({ key: 'meta', defaultsVersion: DEFAULTS_VERSION });
 }
 
 export const repo = {
