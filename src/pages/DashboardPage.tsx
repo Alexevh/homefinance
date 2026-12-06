@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { CategoryDonut, DailyComparisonChart, LineLegend } from '../components/charts';
+import { CategoryDeltaCard } from '../components/CategoryDeltaCard';
+import { CategoryDonut } from '../components/charts';
 import { IconAlert, IconPlus } from '../components/Icons';
 import { OperationList } from '../components/OperationList';
 import { SavingsCard } from '../components/SavingsCard';
@@ -9,13 +10,14 @@ import {
   budgetStatus,
   budgetsForMonth,
   closingBalance,
-  dailyComparison,
+  fixedVariableSplit,
   monthSummary,
   operationsInMonth,
   projectMonth,
   sortByDateDesc,
   totalsByCategory,
   type MonthSummary,
+  type FixedVariableSplit,
   type Projection,
 } from '../domain/analytics';
 import { addMonths, currentMonth, formatMonth, isValidMonth, monthOf, todayISO } from '../domain/dates';
@@ -40,7 +42,7 @@ export function DashboardPage() {
   const summary = useMemo(() => monthSummary(operations, balances, month, today), [operations, balances, month, today]);
   const monthOps = useMemo(() => operationsInMonth(operations, month), [operations, month]);
   const byCategory = useMemo(() => totalsByCategory(monthOps, categories, 'expense'), [monthOps, categories]);
-  const daily = useMemo(() => dailyComparison(operations, month, today), [operations, month, today]);
+  const split = useMemo(() => fixedVariableSplit(operations, month), [operations, month]);
   const projection = useMemo(() => projectMonth(operations, month, today, summary.funds), [operations, month, today, summary.funds]);
   const recent = useMemo(() => sortByDateDesc(monthOps).slice(0, 8), [monthOps]);
   const prevMonth = addMonths(month, -1);
@@ -97,26 +99,8 @@ export function DashboardPage() {
         </div>
 
         <div className="grid grid-3-2">
-          <div className="card">
-            <div className="card-header">
-              <h2>Evolución de gastos</h2>
-              <LineLegend
-                items={[
-                  { label: formatMonth(month), color: 'var(--series-current)' },
-                  { label: formatMonth(prevMonth), color: 'var(--series-previous)', dashed: true },
-                ]}
-              />
-            </div>
-            {summary.expense === 0 && summary.previousExpenseComparable === 0 && daily.every((r) => !r.previous) ? (
-              <Empty>Todavía no hay gastos en estos meses para comparar.</Empty>
-            ) : (
-              <>
-                <DailyComparisonChart rows={daily} currentLabel={formatMonth(month)} previousLabel={formatMonth(prevMonth)} />
-                <ComparisonNote summary={summary} />
-              </>
-            )}
-          </div>
-          <ProjectionCard projection={projection} funds={summary.funds} />
+          <CategoryDeltaCard month={month} today={today} />
+          <ProjectionCard projection={projection} funds={summary.funds} split={split} />
         </div>
 
         <div className="card">
@@ -179,27 +163,7 @@ function KpiRow({ summary, prevMonth }: { summary: MonthSummary; prevMonth: Mont
   );
 }
 
-function ComparisonNote({ summary }: { summary: MonthSummary }) {
-  const cur = summary.previousExpenseComparable + summary.expenseDiff;
-  const days = summary.comparedDays;
-  if (summary.previousExpenseComparable === 0) {
-    return <p className="small muted" style={{ marginTop: 8 }}>No hay gastos del mes anterior para comparar.</p>;
-  }
-  const more = summary.expenseDiff > 0;
-  return (
-    <p className="small" style={{ marginTop: 8, color: 'var(--text-2)' }}>
-      {summary.isPartial ? `En los primeros ${days} días` : 'En el mes completo'} gastaste <strong>{formatMoney(cur)}</strong>, frente a{' '}
-      <strong>{formatMoney(summary.previousExpenseComparable)}</strong> en el mismo período del mes anterior (
-      <span className={more ? 'negative' : 'positive'}>
-        {more ? '+' : ''}
-        {formatPercent(summary.expenseDiffRatio)}
-      </span>
-      ). {more ? 'Tu ritmo de consumo es mayor.' : summary.expenseDiff < 0 ? 'Tu ritmo de consumo es menor.' : 'El ritmo es el mismo.'}
-    </p>
-  );
-}
-
-function ProjectionCard({ projection: p, funds }: { projection: Projection; funds: Cents }) {
+function ProjectionCard({ projection: p, funds, split }: { projection: Projection; funds: Cents; split: FixedVariableSplit }) {
   const prevName = formatMonth(p.previousMonth).toLowerCase();
   return (
     <div className="card">
@@ -225,6 +189,62 @@ function ProjectionCard({ projection: p, funds }: { projection: Projection; fund
       )}
       {(p.status === 'live' || p.status === 'closed') && p.projected != null && (
         <ProjectionBody p={p} projected={p.projected} funds={funds} prevName={prevName} />
+      )}
+      {p.status !== 'future' && <FixedVariableBlock split={split} prevName={prevName} closed={p.status === 'closed'} />}
+    </div>
+  );
+}
+
+/** Gastos fijos (pagados + pendientes) vs variables, comparados con el mes anterior. */
+function FixedVariableBlock({ split: s, prevName, closed }: { split: FixedVariableSplit; prevName: string; closed: boolean }) {
+  if (!s.hasFixed) {
+    return (
+      <div className="fv">
+        <h3>Fijos vs. variables</h3>
+        <p className="small muted" style={{ marginTop: 4 }}>
+          Marcá tus gastos fijos con la casilla “Gasto fijo” para ver cuánto de tu gasto es obligatorio y cuánto variable.
+        </p>
+      </div>
+    );
+  }
+  const pending = closed ? 0 : s.pendingFixed;
+  const total = Math.max(1, s.fixed + pending + s.variable);
+  const varDiff = s.variable - s.previousVariable;
+  const pct = (v: number) => `${(v / total) * 100}%`;
+  return (
+    <div className="fv">
+      <h3>Fijos vs. variables</h3>
+      <div className="fv-bar" aria-hidden>
+        {s.fixed > 0 && <span className="fv-fixed" style={{ width: pct(s.fixed) }} />}
+        {pending > 0 && <span className="fv-pending" style={{ width: pct(pending) }} />}
+        {s.variable > 0 && <span className="fv-variable" style={{ width: pct(s.variable) }} />}
+      </div>
+      <div className="fv-rows">
+        <span className="sw fv-fixed" />
+        <span>
+          Fijos{pending > 0 && <span className="small muted"> · + {formatMoney(pending)} pendientes (estimado)</span>}
+        </span>
+        <strong>{formatMoney(s.fixed)}</strong>
+        <span className="sw fv-variable" />
+        <span>
+          Variables
+          {s.previousVariable > 0 && (
+            <span className="small muted">
+              {' '}· {formatMoney(s.previousVariable)} en todo {prevName}
+              {closed && (
+                <span className={varDiff > 0 ? 'negative' : varDiff < 0 ? 'positive' : ''}>
+                  {' '}({varDiff > 0 ? '+' : ''}{formatPercent(varDiff / s.previousVariable)})
+                </span>
+              )}
+            </span>
+          )}
+        </span>
+        <strong>{formatMoney(s.variable)}</strong>
+      </div>
+      {s.previousFixed > 0 && (
+        <p className="small muted" style={{ marginTop: 6 }}>
+          En {prevName}: fijos {formatMoney(s.previousFixed)} · variables {formatMoney(s.previousVariable)}.
+        </p>
       )}
     </div>
   );

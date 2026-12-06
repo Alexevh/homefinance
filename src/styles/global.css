@@ -534,3 +534,33 @@ table.table.small { font-size: 0.8rem; }
 .trend-down { color: var(--expense); background: var(--expense-soft); }
 .trend-flat { color: var(--text-3); background: var(--surface-2); }
 .trend-none { background: transparent; }
+
+/* ---------- Cambios por categoría ---------- */
+.delta-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.delta-row { display: grid; grid-template-columns: minmax(110px, 1.1fr) 1.4fr minmax(110px, auto); align-items: center; gap: 12px; padding: 7px 6px; border-radius: 6px; cursor: pointer; }
+.delta-row:hover, .delta-row:focus-visible { background: var(--surface-2); outline: none; }
+.delta-name { display: flex; align-items: center; gap: 8px; font-size: 0.88rem; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.delta-track { position: relative; height: 14px; }
+.delta-axis { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--border); }
+.delta-bar { position: absolute; top: 0; bottom: 0; min-width: 2px; }
+.delta-bar.more { background: var(--expense); border-radius: 0 4px 4px 0; }
+.delta-bar.less { background: var(--income); border-radius: 4px 0 0 4px; }
+.delta-amount { text-align: right; font-weight: 600; font-size: 0.88rem; white-space: nowrap; display: flex; flex-direction: column; }
+.delta-amount .small { font-weight: 400; font-size: 0.74rem; }
+.delta-total { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--border); margin-top: 8px; padding-top: 10px; font-size: 0.9rem; }
+
+/* ---------- Fijos vs variables ---------- */
+.fv { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+.fv-bar { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: var(--surface-2); margin: 8px 0 10px; gap: 2px; }
+.fv-bar span { display: block; height: 100%; }
+.fv-fixed { background: var(--series-current); }
+.fv-pending { background: repeating-linear-gradient(135deg, var(--primary-soft) 0 4px, transparent 4px 8px); border: 1px dashed var(--series-current); box-sizing: border-box; }
+.fv-variable { background: var(--series-previous); }
+.fv-rows { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; font-size: 0.86rem; align-items: baseline; }
+.fv-rows .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+
+@media (max-width: 760px) {
+  .delta-row { grid-template-columns: 1fr 96px; }
+  .delta-track { grid-column: 1 / -1; grid-row: 2; }
+  .delta-amount { grid-row: 1; grid-column: 2; }
+}

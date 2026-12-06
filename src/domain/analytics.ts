@@ -396,3 +396,128 @@ export function sortByDateDesc(ops: Operation[]): Operation[] {
     return da === db ? b.createdAt.localeCompare(a.createdAt) : db.localeCompare(da);
   });
 }
+
+/* ------------------------------------------------------------------ */
+/* Cambios por categoría respecto del mes anterior                    */
+/* ------------------------------------------------------------------ */
+
+export interface CategoryDelta {
+  categoryId: string;
+  name: string;
+  color: string;
+  current: Cents;
+  previous: Cents;
+  /** current − previous (positivo = se gastó más). */
+  delta: Cents;
+}
+
+export interface CategoryDeltas {
+  rows: CategoryDelta[];
+  currentTotal: Cents;
+  previousTotal: Cents;
+  /** 'sameDays': mismo período (primeros N días de cada mes); 'full': mes anterior completo. */
+  mode: 'sameDays' | 'full';
+  /** Días comparados en modo 'sameDays'. */
+  days: number;
+}
+
+/**
+ * Gasto por categoría del mes vs el mes anterior, ordenado por impacto (|diferencia|).
+ * En modo 'sameDays' (útil con el mes en curso) se comparan los primeros N días de ambos meses.
+ */
+export function categoryDeltas(
+  ops: Operation[],
+  categories: Category[],
+  month: MonthKey,
+  today: ISODate,
+  mode: 'sameDays' | 'full',
+): CategoryDeltas {
+  const prev = addMonths(month, -1);
+  const elapsed = elapsedDays(month, today);
+  const partial = elapsed < daysInMonth(month);
+  const effectiveMode = partial ? mode : 'full';
+  const days = effectiveMode === 'sameDays' ? Math.min(elapsed, daysInMonth(prev)) : daysInMonth(prev);
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const acc = new Map<string, { current: number; previous: number }>();
+  let currentTotal = 0;
+  let previousTotal = 0;
+  for (const o of ops) {
+    if (o.type !== 'expense') continue;
+    const d = opDate(o);
+    const m = monthOf(d);
+    const day = dayOf(d);
+    if (m === month) {
+      if (effectiveMode === 'sameDays' && day > elapsed) continue;
+      const a = acc.get(o.categoryId) ?? { current: 0, previous: 0 };
+      a.current += o.amount;
+      acc.set(o.categoryId, a);
+      currentTotal += o.amount;
+    } else if (m === prev) {
+      if (effectiveMode === 'sameDays' && day > days) continue;
+      const a = acc.get(o.categoryId) ?? { current: 0, previous: 0 };
+      a.previous += o.amount;
+      acc.set(o.categoryId, a);
+      previousTotal += o.amount;
+    }
+  }
+  const rows = [...acc.entries()]
+    .map(([categoryId, a]) => {
+      const c = byId.get(categoryId);
+      return {
+        categoryId,
+        name: c?.name ?? 'Sin categoría',
+        color: c?.color ?? '#8a8f98',
+        current: a.current,
+        previous: a.previous,
+        delta: a.current - a.previous,
+      };
+    })
+    .filter((r) => r.delta !== 0)
+    .sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta) || x.name.localeCompare(y.name, 'es'));
+  return { rows, currentTotal, previousTotal, mode: effectiveMode, days };
+}
+
+/* ------------------------------------------------------------------ */
+/* Gastos fijos vs variables                                          */
+/* ------------------------------------------------------------------ */
+
+export interface FixedVariableSplit {
+  /** Gastos marcados como fijos registrados este mes. */
+  fixed: Cents;
+  /** Fijos del mes anterior aún no registrados este mes (estimación con el importe del mes pasado). */
+  pendingFixed: Cents;
+  /** El resto de los gastos del mes. */
+  variable: Cents;
+  /** Mes anterior completo. */
+  previousFixed: Cents;
+  previousVariable: Cents;
+  /** ¿Hay gastos fijos marcados en alguno de los dos meses? (si no, la división no aporta). */
+  hasFixed: boolean;
+}
+
+export function fixedVariableSplit(ops: Operation[], month: MonthKey): FixedVariableSplit {
+  const prev = addMonths(month, -1);
+  const prev2 = addMonths(month, -2);
+  // Un gasto es fijo si está marcado o si corresponde a un fijo del mes anterior (aunque no se haya marcado).
+  const recurringOf = (m: MonthKey) => ops.filter((o) => o.type === 'expense' && o.recurring && monthOf(opDate(o)) === m);
+  const prevRecurring = recurringOf(prev);
+  const prev2Recurring = recurringOf(prev2);
+  const isFixed = (o: Operation, reference: Operation[]) => !!o.recurring || reference.some((p) => sameRecurring(p, o));
+  let fixed = 0;
+  let variable = 0;
+  let previousFixed = 0;
+  let previousVariable = 0;
+  for (const o of ops) {
+    if (o.type !== 'expense') continue;
+    const m = monthOf(opDate(o));
+    if (m === month) {
+      if (isFixed(o, prevRecurring)) fixed += o.amount;
+      else variable += o.amount;
+    } else if (m === prev) {
+      if (isFixed(o, prev2Recurring)) previousFixed += o.amount;
+      else previousVariable += o.amount;
+    }
+  }
+  const pendingFixed = pendingRecurring(ops, month).reduce((s, o) => s + o.amount, 0);
+  return { fixed, pendingFixed, variable, previousFixed, previousVariable, hasFixed: fixed > 0 || previousFixed > 0 };
+}

@@ -27,6 +27,8 @@ Publicada en **https://alexevh.github.io/homefinance/** (se despliega automátic
 
 ## Reglas de cálculo
 
+- **Cambios vs. mes anterior**: en el dashboard, diferencia de gasto por categoría (rojo: más, verde: menos), ordenada por impacto. Con el mes en curso compara el mismo período (primeros N días) o, a elección, el mes anterior completo.
+- **Fijos vs. variables**: dentro de la proyección, cuánto se lleva en gastos fijos (más los pendientes estimados) y en variables, comparado con el mes anterior. Un gasto cuenta como fijo si está marcado o si corresponde a un fijo del mes anterior.
 - **Importes**: enteros en centésimos, para no tener errores de coma flotante.
 - **Monedas**: la moneda principal (por defecto USD) es la de los totales, gráficas y presupuestos. Con la opción de segunda moneda (activada por defecto, configurable en Ajustes; por defecto UYU) cada operación puede registrarse en cualquiera de las dos. Las de la moneda secundaria guardan el importe original y el tipo de cambio usado (cotizado como "1 USD = X UYU") y se convierten a la principal al registrarlas; si después cambia el dólar, el historial no se recalcula. El tipo de cambio lo ingresa el usuario (se precarga el último usado); no se consulta ningún servicio externo. Cambiar la moneda principal convierte todos los importes (operaciones, presupuestos y saldos iniciales) con el tipo de cambio que se indique; las operaciones registradas en la nueva moneda recuperan su importe original exacto.
 - **Disponible** = saldo inicial del mes + ingresos del mes − gastos del mes. El saldo inicial (opcional, editable desde el dashboard) es dinero con el que ya contabas al empezar el mes: no se cuenta como ingreso.
