@@ -162,3 +162,21 @@ describe('gastos a pagar (persistencia)', () => {
     expect(saved).toMatchObject({ chargeDate: '2026-12-20', dueDate: '2026-12-28', date: '2026-12-02', amount: 41000 });
   });
 });
+
+describe('marcar pagado con otro importe', () => {
+  it('actualiza el importe (y lo convierte si está en la moneda secundaria)', async () => {
+    const s = useFinanceStore.getState();
+    const usd = await s.saveOperation({ type: 'expense', description: 'Patente', amount: 30000, categoryId: 'exp-impuestos', date: '2026-12-01', unpaid: true, dueDate: '2026-12-20' });
+    await s.markPaid(usd.id, '2026-12-10', 31500);
+    let saved = (await loadAll()).operations.find((o) => o.id === usd.id)!;
+    expect(saved).toMatchObject({ amount: 31500, chargeDate: '2026-12-10' });
+    expect(saved.unpaid).toBeUndefined();
+    const uyu = await s.saveOperation({
+      type: 'expense', description: 'OSE', amount: 5000, categoryId: 'exp-servicios', date: '2026-12-01', unpaid: true, dueDate: '2026-12-20',
+      fx: { currency: 'UYU', originalAmount: 200000, rate: 40 },
+    });
+    await s.markPaid(uyu.id, '2026-12-12', 220000);
+    saved = (await loadAll()).operations.find((o) => o.id === uyu.id)!;
+    expect(saved).toMatchObject({ originalAmount: 220000, amount: 5500, currency: 'UYU', rate: 40 });
+  });
+});

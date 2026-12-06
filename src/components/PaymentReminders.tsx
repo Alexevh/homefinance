@@ -27,7 +27,7 @@ import {
   IconUsers,
   IconWifi,
 } from './Icons';
-import { Modal } from './ui';
+import { AmountInput, Modal } from './ui';
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -177,6 +177,12 @@ export function MarkPaidDialog({ op, onClose }: { op: Operation; onClose: () => 
   const markPaid = useFinanceStore((s) => s.markPaid);
   const toast = useFinanceStore((s) => s.toast);
   const [date, setDate] = useState(todayISO());
+  const primary = useFinanceStore((s) => s.settings.currency);
+  const currency = op.currency ?? primary;
+  const registered = op.currency && op.originalAmount != null ? op.originalAmount : op.amount;
+  const [paidAmount, setPaidAmount] = useState<number | null>(registered);
+  const [rawAmount, setRawAmount] = useState('');
+  const invalidAmount = paidAmount == null || paidAmount <= 0;
   const amount = op.currency && op.originalAmount != null ? formatMoneyIn(op.originalAmount, op.currency) : formatMoney(op.amount);
   return (
     <Modal
@@ -188,9 +194,9 @@ export function MarkPaidDialog({ op, onClose }: { op: Operation; onClose: () => 
           <button className="btn" onClick={onClose}>Cancelar</button>
           <button
             className="btn btn-primary"
-            disabled={!isValidISODate(date)}
+            disabled={!isValidISODate(date) || invalidAmount}
             onClick={async () => {
-              await markPaid(op.id, date);
+              await markPaid(op.id, date, paidAmount !== registered ? paidAmount! : undefined);
               toast(`"${op.description}" marcado como pagado`);
               onClose();
             }}
@@ -205,11 +211,28 @@ export function MarkPaidDialog({ op, onClose }: { op: Operation; onClose: () => 
           <strong>{op.description}</strong> · {amount}
           {op.dueDate && <span className="muted"> · vencía el {formatShortDate(op.dueDate)}</span>}
         </p>
-        <div className="field" style={{ maxWidth: 220 }}>
-          <label htmlFor="paid-date">Fecha de pago</label>
-          <input id="paid-date" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="paid-amount">Importe pagado ({currency})</label>
+            <AmountInput
+              id="paid-amount"
+              className="input amount-input"
+              value={paidAmount}
+              invalid={paidAmount != null ? paidAmount <= 0 : rawAmount.trim() !== ''}
+              onChange={(v, raw) => {
+                setPaidAmount(v);
+                setRawAmount(raw);
+              }}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="paid-date">Fecha de pago</label>
+            <input id="paid-date" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+          </div>
         </div>
-        <p className="small muted">El gasto pasa a contarse en la fecha de pago. Si el importe cambió, editalo desde Movimientos.</p>
+        <p className="small muted">
+          El gasto pasa a contarse en la fecha de pago.{op.currency && op.currency !== primary && op.rate ? ` Se convierte con la cotización registrada (${op.rate}).` : ''}
+        </p>
       </div>
     </Modal>
   );

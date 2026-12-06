@@ -10,6 +10,7 @@ import { defaultCategories, newId } from '../domain/defaults';
 import { mergeData, type MergeStats } from '../domain/importExport';
 import { setMoneyFormat } from '../domain/money';
 import { snapshotId } from '../domain/savings';
+import { convertToPrimary } from '../domain/fx';
 import { matchesFixed, sameRecurring } from '../domain/analytics';
 import type {
   AppData,
@@ -104,8 +105,11 @@ interface FinanceState extends AppData {
   addOperations(inputs: OperationInput[]): Promise<number>;
   /** Asigna (o quita, con null) la fecha de pago a varias operaciones. */
   setChargeDate(ids: string[], chargeDate: ISODate | null): Promise<void>;
-  /** Marca un gasto a pagar como pagado en la fecha indicada (pasa a contabilizarse en esa fecha). */
-  markPaid(id: string, paidDate: ISODate): Promise<void>;
+  /**
+   * Marca un gasto a pagar como pagado en la fecha indicada (pasa a contabilizarse en esa fecha).
+   * `paidAmount` (opcional) es el importe realmente pagado, en la moneda del gasto.
+   */
+  markPaid(id: string, paidDate: ISODate, paidAmount?: Cents): Promise<void>;
   saveCategory(input: CategoryInput): Promise<Category>;
   /** Archiva si tiene historial; elimina si nunca se usó. */
   deleteCategory(id: string): Promise<'archived' | 'deleted'>;
@@ -295,12 +299,22 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
       return ops.length;
     },
 
-    async markPaid(id, paidDate) {
+    async markPaid(id, paidDate, paidAmount) {
       const o = get().operations.find((x) => x.id === id);
       if (!o) return;
       const { unpaid: _u, chargeDate: _c, ...rest } = o;
+      // Importe pagado (si cambió): en moneda secundaria se convierte con la cotización del gasto.
+      const primary = get().settings.currency;
+      const amounts =
+        paidAmount == null
+          ? {}
+          : o.currency && o.currency !== primary && o.rate
+            ? { originalAmount: paidAmount, amount: convertToPrimary(paidAmount, o.currency, primary, o.rate) }
+            : o.currency && o.originalAmount != null
+              ? { originalAmount: paidAmount, amount: paidAmount }
+              : { amount: paidAmount };
       // Se conserva el vencimiento como dato; se contabiliza en la fecha de pago.
-      const paid: Operation = { ...rest, ...(paidDate !== o.date ? { chargeDate: paidDate } : {}), updatedAt: new Date().toISOString() };
+      const paid: Operation = { ...rest, ...amounts, ...(paidDate !== o.date ? { chargeDate: paidDate } : {}), updatedAt: new Date().toISOString() };
       await guarded(() => repo.putOperation(paid));
       set((s) => ({ operations: s.operations.map((x) => (x.id === id ? paid : x)) }));
     },
