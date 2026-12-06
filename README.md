@@ -12,6 +12,8 @@ npm run preview    # sirve dist/ (http://localhost:4173), con service worker off
 npm test           # tests de lógica de negocio y persistencia
 ```
 
+Publicada en **https://alexevh.github.io/homefinance/** (se despliega automáticamente con cada push a `main` mediante `.github/workflows/deploy.yml`).
+
 `dist/` se puede publicar en cualquier hosting estático. El modo offline necesita que la app se sirva por http(s) (no abriendo el archivo directamente).
 
 ## Arquitectura
