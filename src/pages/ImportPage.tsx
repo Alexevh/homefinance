@@ -7,7 +7,9 @@ import {
   buildCategorySuggester,
   csvToRows,
   guessCsvMapping,
+  isCardPayment,
   isLikelyDuplicate,
+  looksTabular,
   negativesAreExpenses,
   parseCsv,
   parseStatementText,
@@ -51,6 +53,7 @@ export function ImportPage() {
   const [source, setSource] = useState<Source>('text');
   const [text, setText] = useState('');
   const [csv, setCsv] = useState<{ name: string; table: CsvTable; mapping: CsvMapping } | null>(null);
+  const [textTable, setTextTable] = useState<{ src: string; table: CsvTable; mapping: CsvMapping } | null>(null);
   const [amountPick, setAmountPick] = useState<'first' | 'last'>('first');
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -64,16 +67,41 @@ export function ImportPage() {
   const [rateError, setRateError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  function read() {
-    let out: { rows: ParsedRow[]; ignored: number };
-    if (source === 'text') out = parseStatementText(text, { today, amountPick });
-    else if (csv) out = csvToRows(csv.table, csv.mapping, today);
-    else return;
+  function apply(out: { rows: ParsedRow[]; ignored: number }, debitCredit: boolean) {
     setParsed(out);
     setEdits({});
     // Con columnas débito/crédito el signo es seguro: débito (negativo) = gasto.
-    setNegIsExpense(source === 'csv' && csv && csv.mapping.amount < 0 ? true : negativesAreExpenses(out.rows));
+    setNegIsExpense(debitCredit ? true : negativesAreExpenses(out.rows));
   }
+
+  function read() {
+    if (source === 'text') {
+      // Texto con columnas (copiado de la web o de algunos PDF): se trata como CSV con mapeo de columnas.
+      if (looksTabular(text)) {
+        const table = parseCsv(text, today);
+        const mapping = textTable && textTable.src === text ? textTable.mapping : guessCsvMapping(table, today);
+        setTextTable({ src: text, table, mapping });
+        apply(csvToRows(table, mapping, today), mapping.amount < 0);
+      } else {
+        setTextTable(null);
+        apply(parseStatementText(text, { today, amountPick }), false);
+      }
+    } else if (csv) {
+      apply(csvToRows(csv.table, csv.mapping, today), csv.mapping.amount < 0);
+    }
+  }
+
+  function changeMapping(mapping: CsvMapping) {
+    if (source === 'text' && textTable) {
+      setTextTable({ ...textTable, mapping });
+      apply(csvToRows(textTable.table, mapping, today), mapping.amount < 0);
+    } else if (csv) {
+      setCsv({ ...csv, mapping });
+      if (parsed) apply(csvToRows(csv.table, mapping, today), mapping.amount < 0);
+    }
+  }
+
+  const tableFromText = source === 'text' && textTable && textTable.src === text ? textTable : null;
 
   async function onFile(file: File) {
     const content = await file.text();
@@ -100,7 +128,13 @@ export function ImportPage() {
       const suggestion = suggest(description, type);
       const categoryId = e.categoryId && categories.some((c) => c.id === e.categoryId && c.type === type) ? e.categoryId : suggestion.categoryId;
       const duplicate = isLikelyDuplicate(operations, { date: r.date, amount: r.amount, currency, description }, primary);
-      return { i, r, currency, type, description, categoryId, matched: !!e.categoryId || suggestion.matched, duplicate, include: e.include ?? !duplicate };
+      // El pago de la tarjeta no es un ingreso ni un gasto nuevo: se desmarca por defecto.
+      const payment = isCardPayment(description);
+      return {
+        i, r, currency, type, description, categoryId, duplicate, payment,
+        matched: !!e.categoryId || suggestion.matched,
+        include: e.include ?? (!duplicate && !payment),
+      };
     });
   }, [parsed, edits, defaultCurrency, negIsExpense, suggest, categories, operations, primary, currencies]);
 
@@ -176,6 +210,14 @@ export function ImportPage() {
                 value={text}
                 onChange={(e) => setText(e.target.value)}
               />
+              {tableFromText && (
+                <div className="stack" style={{ gap: 10, marginTop: 12 }}>
+                  <div className="alert info">
+                    <span>Se detectó una tabla con columnas. Revisá qué columna corresponde a cada dato:</span>
+                  </div>
+                  <CsvMappingEditor csv={tableFromText.table} mapping={tableFromText.mapping} onChange={changeMapping} />
+                </div>
+              )}
             </div>
           ) : (
             <div className="stack" style={{ gap: 12 }}>
@@ -194,12 +236,12 @@ export function ImportPage() {
                   }}
                 />
               </div>
-              {csv && <CsvMappingEditor csv={csv.table} mapping={csv.mapping} onChange={(mapping) => { setCsv({ ...csv, mapping }); setParsed(null); }} />}
+              {csv && <CsvMappingEditor csv={csv.table} mapping={csv.mapping} onChange={changeMapping} />}
             </div>
           )}
 
           <div className="row" style={{ marginTop: 14 }}>
-            {source === 'text' && (
+            {source === 'text' && !tableFromText && (
               <div className="field" style={{ width: 'auto' }}>
                 <label htmlFor="imp-pick">Si una línea tiene varios importes</label>
                 <select id="imp-pick" className="select" value={amountPick} onChange={(e) => { setAmountPick(e.target.value as 'first' | 'last'); setParsed(null); }}>
@@ -294,6 +336,7 @@ export function ImportPage() {
                           <td style={{ whiteSpace: 'nowrap' }}>
                             {formatDate(it.r.date)}
                             {it.duplicate && <div><span className="badge warning">Ya registrado</span></div>}
+                            {it.payment && <div><span className="badge">Pago de tarjeta</span></div>}
                           </td>
                           <td style={{ minWidth: 200 }}>
                             <input className="input" value={it.description} onChange={(e) => edit(it.i, { description: e.target.value })} aria-label="Descripción" />
@@ -331,6 +374,7 @@ export function ImportPage() {
                   <span className="small muted">
                     {selected.filter((s) => s.type === 'expense').length} gastos · {selected.filter((s) => s.type === 'income').length} ingresos
                     {items.some((it) => it.duplicate) && ` · ${items.filter((it) => it.duplicate).length} parecen ya registrados (desmarcados)`}
+                    {items.some((it) => it.payment) && ` · ${items.filter((it) => it.payment).length} pagos de tarjeta (desmarcados)`}
                   </span>
                   <button className="btn btn-primary" disabled={busy || selected.length === 0} onClick={doImport}>
                     <IconCheck /> Importar {selected.length} movimientos
@@ -387,6 +431,7 @@ function CsvMappingEditor({ csv, mapping, onChange }: { csv: CsvTable; mapping: 
           col('amount', 'Columna del importe')
         )}
         {col('currency', 'Moneda', true)}
+        {col('installment', 'Cuota', true)}
       </div>
       <div className="table-wrap">
         <table className="table small">

@@ -4,7 +4,9 @@ import {
   csvToRows,
   findDate,
   guessCsvMapping,
+  isCardPayment,
   isLikelyDuplicate,
+  looksTabular,
   negativesAreExpenses,
   parseCsv,
   parseStatementText,
@@ -81,6 +83,41 @@ describe('CSV', () => {
     const t = parseCsv('03/12/2026;PANADERIA LA ESPIGA;350,00\n04/12/2026;FARMACIA;1.200,00', today);
     expect(t.hasHeader).toBe(false);
     expect(guessCsvMapping(t, today)).toMatchObject({ date: 0, description: 1, amount: 2 });
+  });
+});
+
+describe('tabla pegada desde la web de la tarjeta', () => {
+  const pasted = [
+    'Tarjeta\tNombre\tTipo\tFecha\tMoneda\tImporte\tNo. de cuota',
+    '**** 1234\tMERPAGO*COMERCIO\tPlan Pagos\t04/12/26\tPesos\t632,68\t10/10',
+    '**** 1234\tRECIBO DE PAGO\t\t05/12/26\tPesos\t-16.199,44\t',
+    '**** 1234\tRECIBO DE PAGO\t\t05/12/26\tDólares\t-93,18\t',
+    '**** 1234\tPatreon* Membership\tComun\t05/12/26\tDólares\t1,04\t',
+    '**** 1234\tCosto de tarjeta\t\t03/01/27\tPesos\t1.733,30\t2/3',
+  ].join('\n');
+
+  it('se detecta como tabla y se mapean las columnas', () => {
+    expect(looksTabular(pasted)).toBe(true);
+    expect(looksTabular('05/12/2026 COMPRA 100,00\n06/12/2026 OTRA 50,00')).toBe(false);
+    const table = parseCsv(pasted, today);
+    expect(table.delimiter).toBe('\t');
+    const map = guessCsvMapping(table, today);
+    expect(map).toMatchObject({ description: 1, date: 3, currency: 4, amount: 5, installment: 6 });
+    const { rows } = csvToRows(table, map, today);
+    expect(rows.map((r) => [r.description, r.date, r.currency, r.amount, r.sign])).toEqual([
+      ['MERPAGO*COMERCIO (cuota 10/10)', '2026-12-04', 'UYU', 63268, 1],
+      ['RECIBO DE PAGO', '2026-12-05', 'UYU', 1619944, -1],
+      ['RECIBO DE PAGO', '2026-12-05', 'USD', 9318, -1],
+      ['Patreon* Membership', '2026-12-05', 'USD', 104, 1],
+      ['Costo de tarjeta (cuota 2/3)', '2027-01-03', 'UYU', 173330, 1],
+    ]);
+    expect(negativesAreExpenses(rows)).toBe(false);
+  });
+
+  it('reconoce los pagos de la tarjeta', () => {
+    expect(isCardPayment('RECIBO DE PAGO')).toBe(true);
+    expect(isCardPayment('SU PAGO GRACIAS')).toBe(true);
+    expect(isCardPayment('MERPAGO*COMERCIO')).toBe(false);
   });
 });
 

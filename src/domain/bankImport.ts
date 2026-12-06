@@ -273,6 +273,8 @@ export function parseCsv(text: string, today: ISODate): CsvTable {
 export interface CsvMapping {
   date: number;
   description: number;
+  /** Columna de cuotas (p. ej. "5/6"), opcional: se agrega a la descripción. */
+  installment: number;
   /** Columna de importe con signo, o -1 si se usan débito/crédito. */
   amount: number;
   debit: number;
@@ -287,7 +289,8 @@ export function guessCsvMapping(table: CsvTable, today: ISODate): CsvMapping {
   const h = table.headers.map(norm);
   const find = (re: RegExp) => h.findIndex((x) => re.test(x));
   let date = find(/fecha|date|dia/);
-  let description = find(/descrip|concepto|detalle|movimiento|comercio|referencia|establecimiento|glosa/);
+  let description = find(/descrip|concepto|detalle|movimiento|comercio|referencia|establecimiento|glosa|nombre/);
+  const installment = find(/cuota/);
   let amount = find(/importe|monto|amount|valor|total/);
   const debit = find(/debito|debe|cargo|egreso|retiro/);
   const credit = find(/credito|haber|abono|ingreso|deposito/);
@@ -310,7 +313,7 @@ export function guessCsvMapping(table: CsvTable, today: ISODate): CsvMapping {
       }
     });
   }
-  return { date, description, amount: debit >= 0 && credit >= 0 && amount < 0 ? -1 : amount, debit, credit, currency };
+  return { date, description, installment, amount: debit >= 0 && credit >= 0 && amount < 0 ? -1 : amount, debit, credit, currency };
 }
 
 export function csvToRows(table: CsvTable, map: CsvMapping, today: ISODate): ParseOutput {
@@ -332,11 +335,13 @@ export function csvToRows(table: CsvTable, map: CsvMapping, today: ISODate): Par
     }
     const raw = r.join(table.delimiter === '\t' ? ' · ' : ` ${table.delimiter} `);
     const curCell = map.currency >= 0 ? r[map.currency] ?? '' : '';
+    const inst = map.installment >= 0 ? (r[map.installment] ?? '').trim() : '';
+    const baseDesc = cleanDescription(map.description >= 0 ? r[map.description] ?? '' : '') || 'Movimiento importado';
     rows.push({
       line: i + (table.hasHeader ? 2 : 1),
       raw,
       date: d.date,
-      description: cleanDescription(map.description >= 0 ? r[map.description] ?? '' : '') || 'Movimiento importado',
+      description: inst ? `${baseDesc} (cuota ${inst})` : baseDesc,
       amount: Math.abs(signed),
       sign: signed < 0 ? -1 : 1,
       currency: detectCurrency(curCell) ?? (/^[A-Z]{3}$/.test(curCell.trim()) ? curCell.trim() : null) ?? detectCurrency(raw),
@@ -344,6 +349,28 @@ export function csvToRows(table: CsvTable, map: CsvMapping, today: ISODate): Par
     });
   });
   return { rows, ignored };
+}
+
+/**
+ * ¿El texto pegado es una tabla (columnas separadas por tabulaciones o ";")?
+ * Pasa al copiar estados de cuenta desde la web o algunos PDF.
+ */
+export function looksTabular(text: string): boolean {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  if (lines.length < 2) return false;
+  for (const d of ['\t', ';']) {
+    const counts = lines.map((l) => l.split(d).length);
+    const withCols = counts.filter((c) => c >= 3).length;
+    if (withCols / lines.length >= 0.6) return true;
+  }
+  return false;
+}
+
+/** Pago de la tarjeta (no es un ingreso: se desmarca por defecto al importar). */
+export function isCardPayment(description: string): boolean {
+  return /recibo de pago|su pago|pago recibido|pago (de )?(la )?tarjeta|pago gracias|pago minimo|pago total/i.test(
+    description.normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
+  );
 }
 
 /* ------------------------------------------------------------------ */
