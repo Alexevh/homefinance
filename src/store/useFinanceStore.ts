@@ -1,0 +1,283 @@
+/**
+ * Estado centralizado (Zustand). Cada acción persiste primero en IndexedDB
+ * y luego actualiza el estado en memoria, de modo que la UI nunca muestra
+ * datos que no se hayan guardado.
+ */
+import { create } from 'zustand';
+import { loadAll, repo, requestPersistentStorage } from '../db/database';
+import { defaultCategories, newId } from '../domain/defaults';
+import { mergeData, type MergeStats } from '../domain/importExport';
+import { setMoneyFormat } from '../domain/money';
+import type { AppData, Budget, Category, Cents, ISODate, MonthKey, Operation, OperationType, Settings } from '../domain/types';
+import { DEFAULT_SETTINGS } from '../domain/types';
+
+export interface OperationInput {
+  id?: string;
+  type: OperationType;
+  description: string;
+  amount: Cents;
+  categoryId: string;
+  date: ISODate;
+  notes?: string;
+}
+
+export interface CategoryInput {
+  id?: string;
+  name: string;
+  color: string;
+  type: OperationType;
+}
+
+export interface QuickAddState {
+  open: boolean;
+  editing?: Operation;
+  preset?: Partial<OperationInput>;
+}
+
+interface Toast {
+  id: number;
+  message: string;
+  kind: 'success' | 'error' | 'info';
+}
+
+interface FinanceState extends AppData {
+  status: 'loading' | 'ready' | 'error';
+  error?: string;
+  quickAdd: QuickAddState;
+  toasts: Toast[];
+
+  init(): Promise<void>;
+  saveOperation(input: OperationInput): Promise<Operation>;
+  deleteOperation(id: string): Promise<void>;
+  saveCategory(input: CategoryInput): Promise<Category>;
+  /** Archiva si tiene historial; elimina si nunca se usó. */
+  deleteCategory(id: string): Promise<'archived' | 'deleted'>;
+  restoreCategory(id: string): Promise<void>;
+  setMonthBudgets(month: MonthKey, entries: { categoryId: string; amount: Cents }[]): Promise<void>;
+  clearMonthBudgets(month: MonthKey): Promise<void>;
+  setOpeningBalance(month: MonthKey, amount: Cents): Promise<void>;
+  updateSettings(s: Partial<Settings>): Promise<void>;
+  importData(incoming: AppData, mode: 'replace' | 'merge'): Promise<MergeStats | null>;
+  resetAll(): Promise<void>;
+
+  openQuickAdd(opts?: { editing?: Operation; preset?: Partial<OperationInput> }): void;
+  closeQuickAdd(): void;
+  toast(message: string, kind?: Toast['kind']): void;
+  dismissToast(id: number): void;
+}
+
+let toastSeq = 0;
+
+export const useFinanceStore = create<FinanceState>((set, get) => {
+  /** Ejecuta una escritura y muestra un error si falla. */
+  async function guarded<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (e) {
+      console.error(e);
+      get().toast('No se pudo guardar el cambio en el navegador.', 'error');
+      throw e;
+    }
+  }
+
+  return {
+    categories: [],
+    operations: [],
+    budgets: [],
+    monthBalances: [],
+    settings: DEFAULT_SETTINGS,
+    status: 'loading',
+    quickAdd: { open: false },
+    toasts: [],
+
+    async init() {
+      try {
+        const data = await loadAll();
+        setMoneyFormat(data.settings.locale, data.settings.currency);
+        set({ ...data, status: 'ready' });
+        void requestPersistentStorage();
+      } catch (e) {
+        console.error(e);
+        set({ status: 'error', error: e instanceof Error ? e.message : String(e) });
+      }
+    },
+
+    async saveOperation(input) {
+      const now = new Date().toISOString();
+      const existing = input.id ? get().operations.find((o) => o.id === input.id) : undefined;
+      const op: Operation = {
+        id: existing?.id ?? newId(),
+        type: input.type,
+        description: input.description.trim(),
+        amount: input.amount,
+        categoryId: input.categoryId,
+        date: input.date,
+        notes: input.notes?.trim() || undefined,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      };
+      await guarded(() => repo.putOperation(op));
+      set((s) => ({
+        operations: existing ? s.operations.map((o) => (o.id === op.id ? op : o)) : [...s.operations, op],
+      }));
+      return op;
+    },
+
+    async deleteOperation(id) {
+      await guarded(() => repo.deleteOperation(id));
+      set((s) => ({ operations: s.operations.filter((o) => o.id !== id) }));
+    },
+
+    async saveCategory(input) {
+      const existing = input.id ? get().categories.find((c) => c.id === input.id) : undefined;
+      const cat: Category = {
+        id: existing?.id ?? newId(),
+        name: input.name.trim(),
+        color: input.color,
+        // El tipo no se cambia si ya tiene operaciones, para no mezclar historial.
+        type: existing && get().operations.some((o) => o.categoryId === existing.id) ? existing.type : input.type,
+        archived: existing?.archived ?? false,
+        createdAt: existing?.createdAt ?? new Date().toISOString(),
+      };
+      await guarded(() => repo.putCategory(cat));
+      set((s) => ({
+        categories: existing ? s.categories.map((c) => (c.id === cat.id ? cat : c)) : [...s.categories, cat],
+      }));
+      return cat;
+    },
+
+    async deleteCategory(id) {
+      const { operations, budgets, categories } = get();
+      const cat = categories.find((c) => c.id === id);
+      if (!cat) return 'deleted';
+      const used = operations.some((o) => o.categoryId === id) || budgets.some((b) => b.categoryId === id && b.amount > 0);
+      if (used) {
+        const archived = { ...cat, archived: true };
+        await guarded(() => repo.putCategory(archived));
+        set((s) => ({ categories: s.categories.map((c) => (c.id === id ? archived : c)) }));
+        return 'archived';
+      }
+      const budgetIds = budgets.filter((b) => b.categoryId === id).map((b) => b.id);
+      await guarded(async () => {
+        await repo.deleteCategory(id);
+        if (budgetIds.length) await repo.deleteBudgets(budgetIds);
+      });
+      set((s) => ({
+        categories: s.categories.filter((c) => c.id !== id),
+        budgets: s.budgets.filter((b) => b.categoryId !== id),
+      }));
+      return 'deleted';
+    },
+
+    async restoreCategory(id) {
+      const cat = get().categories.find((c) => c.id === id);
+      if (!cat) return;
+      const restored = { ...cat, archived: false };
+      await guarded(() => repo.putCategory(restored));
+      set((s) => ({ categories: s.categories.map((c) => (c.id === id ? restored : c)) }));
+    },
+
+    async setMonthBudgets(month, entries) {
+      // Se guardan también los ceros: así un mes con presupuesto explícito no hereda del anterior.
+      const rows: Budget[] = entries.map((e) => ({
+        id: `${month}:${e.categoryId}`,
+        month,
+        categoryId: e.categoryId,
+        amount: e.amount,
+      }));
+      const stale = get().budgets.filter((b) => b.month === month && !rows.some((r) => r.id === b.id)).map((b) => b.id);
+      await guarded(async () => {
+        if (stale.length) await repo.deleteBudgets(stale);
+        await repo.putBudgets(rows);
+      });
+      set((s) => ({ budgets: [...s.budgets.filter((b) => b.month !== month), ...rows] }));
+    },
+
+    async clearMonthBudgets(month) {
+      const ids = get().budgets.filter((b) => b.month === month).map((b) => b.id);
+      await guarded(() => repo.deleteBudgets(ids));
+      set((s) => ({ budgets: s.budgets.filter((b) => b.month !== month) }));
+    },
+
+    async setOpeningBalance(month, amount) {
+      if (amount === 0) {
+        await guarded(() => repo.deleteMonthBalance(month));
+        set((s) => ({ monthBalances: s.monthBalances.filter((b) => b.month !== month) }));
+        return;
+      }
+      const row = { month, openingBalance: amount };
+      await guarded(() => repo.putMonthBalance(row));
+      set((s) => ({ monthBalances: [...s.monthBalances.filter((b) => b.month !== month), row] }));
+    },
+
+    async updateSettings(partial) {
+      const settings = { ...get().settings, ...partial };
+      await guarded(() => repo.putSettings(settings));
+      setMoneyFormat(settings.locale, settings.currency);
+      set({ settings });
+    },
+
+    async importData(incoming, mode) {
+      const s = get();
+      const current: AppData = {
+        categories: s.categories,
+        operations: s.operations,
+        budgets: s.budgets,
+        monthBalances: s.monthBalances,
+        settings: s.settings,
+      };
+      let next: AppData;
+      let stats: MergeStats | null = null;
+      if (mode === 'replace') {
+        next = incoming;
+      } else {
+        const merged = mergeData(current, incoming);
+        next = merged.data;
+        stats = merged.stats;
+      }
+      await guarded(() => repo.replaceAll(next));
+      setMoneyFormat(next.settings.locale, next.settings.currency);
+      set({ ...next });
+      return stats;
+    },
+
+    async resetAll() {
+      const fresh: AppData = {
+        categories: defaultCategories(),
+        operations: [],
+        budgets: [],
+        monthBalances: [],
+        settings: DEFAULT_SETTINGS,
+      };
+      await guarded(() => repo.replaceAll(fresh));
+      setMoneyFormat(fresh.settings.locale, fresh.settings.currency);
+      set({ ...fresh });
+    },
+
+    openQuickAdd(opts) {
+      set({ quickAdd: { open: true, editing: opts?.editing, preset: opts?.preset } });
+    },
+    closeQuickAdd() {
+      set({ quickAdd: { open: false } });
+    },
+    toast(message, kind = 'success') {
+      const id = ++toastSeq;
+      set((s) => ({ toasts: [...s.toasts, { id, message, kind }] }));
+      setTimeout(() => get().dismissToast(id), kind === 'error' ? 6000 : 3000);
+    },
+    dismissToast(id) {
+      set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+    },
+  };
+});
+
+/** Datos exportables actuales. */
+export function selectAppData(s: FinanceState): AppData {
+  return {
+    categories: s.categories,
+    operations: s.operations,
+    budgets: s.budgets,
+    monthBalances: s.monthBalances,
+    settings: s.settings,
+  };
+}

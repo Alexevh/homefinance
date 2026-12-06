@@ -1,0 +1,210 @@
+import { describe, expect, it } from 'vitest';
+import {
+  budgetStatus,
+  budgetsForMonth,
+  categoryAverages,
+  closingBalance,
+  dailyComparison,
+  monthSummary,
+  projectMonth,
+  totalsByCategory,
+} from './analytics';
+import { addMonths, daysInMonth, formatDate, isValidISODate, monthRange } from './dates';
+import { defaultCategories } from './defaults';
+import { buildExport, mergeData, parseImport } from './importExport';
+import { formatMoney, parseAmount } from './money';
+import type { AppData, Budget, Operation } from './types';
+import { DEFAULT_SETTINGS } from './types';
+
+let seq = 0;
+function op(p: Partial<Operation> & Pick<Operation, 'amount' | 'date'>): Operation {
+  seq++;
+  return {
+    id: `op${seq}`,
+    type: 'expense',
+    description: `Op ${seq}`,
+    categoryId: 'exp-alimentos',
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...p,
+  };
+}
+
+describe('money', () => {
+  it('parsea formato uruguayo y alternativo a centésimos', () => {
+    expect(parseAmount('1.234,56')).toBe(123456);
+    expect(parseAmount('1234,5')).toBe(123450);
+    expect(parseAmount('1234.56')).toBe(123456);
+    expect(parseAmount('100.000')).toBe(10000000);
+    expect(parseAmount('$ 2.500')).toBe(250000);
+    expect(parseAmount('0,1')).toBe(10);
+    expect(parseAmount('12')).toBe(1200);
+  });
+  it('rechaza importes inválidos', () => {
+    for (const s of ['', 'abc', '-5', '1,2,3', '1.2.3', '12,345', '1.23.456,00']) expect(parseAmount(s)).toBeNull();
+  });
+  it('evita errores de coma flotante', () => {
+    expect((parseAmount('0,1')! + parseAmount('0,2')!)).toBe(30);
+  });
+  it('formatea en es-UY', () => {
+    expect(formatMoney(123456).replace(/\s/g, ' ')).toBe('$ 1.234,56');
+    expect(formatMoney(10000000).replace(/\s/g, ' ')).toBe('$ 100.000');
+  });
+});
+
+describe('dates', () => {
+  it('maneja meses y años bisiestos', () => {
+    expect(daysInMonth('2024-02')).toBe(29);
+    expect(daysInMonth('2026-02')).toBe(28);
+    expect(addMonths('2026-01', -1)).toBe('2025-12');
+    expect(addMonths('2026-12', 1)).toBe('2027-01');
+    expect(monthRange('2026-11', '2027-02')).toEqual(['2026-11', '2026-12', '2027-01', '2027-02']);
+    expect(isValidISODate('2026-02-30')).toBe(false);
+    expect(formatDate('2026-12-05')).toBe('05/12/2026');
+  });
+});
+
+describe('resumen del mes', () => {
+  const ops = [
+    op({ type: 'income', amount: 10000000, date: '2026-12-01', categoryId: 'inc-sueldo' }),
+    op({ amount: 2000000, date: '2026-12-02' }),
+    op({ amount: 1500000, date: '2026-12-04' }),
+    op({ amount: 999900, date: '2026-12-20' }), // fecha futura dentro del mes
+    op({ amount: 1000000, date: '2026-11-03' }),
+    op({ amount: 5000000, date: '2026-11-25' }),
+  ];
+
+  it('calcula disponible = ingresos − gastos sin contar dos veces', () => {
+    const s = monthSummary(ops, [], '2026-12', '2026-12-05');
+    expect(s.income).toBe(10000000);
+    expect(s.expense).toBe(4499900);
+    expect(s.available).toBe(10000000 - 4499900);
+    expect(s.consumedRatio).toBeCloseTo(0.44999);
+  });
+
+  it('suma el saldo inicial a los fondos pero no a los ingresos', () => {
+    const s = monthSummary(ops, [{ month: '2026-12', openingBalance: 500000 }], '2026-12', '2026-12-05');
+    expect(s.income).toBe(10000000);
+    expect(s.funds).toBe(10500000);
+    expect(s.available).toBe(10500000 - 4499900);
+  });
+
+  it('compara con el mes anterior en los mismos días transcurridos', () => {
+    const s = monthSummary(ops, [], '2026-12', '2026-12-05');
+    expect(s.comparedDays).toBe(5);
+    expect(s.previousExpenseComparable).toBe(1000000); // solo el gasto del 3/11
+    expect(s.expenseDiff).toBe(3500000 - 1000000); // gastos hasta el día 5
+  });
+
+  it('compara meses cerrados completos', () => {
+    const s = monthSummary(ops, [], '2026-12', '2027-01-10');
+    expect(s.isPartial).toBe(false);
+    expect(s.previousExpenseComparable).toBe(6000000);
+  });
+
+  it('acota la comparación al largo del mes anterior', () => {
+    const s = monthSummary([], [], '2026-03', '2026-03-31');
+    expect(s.comparedDays).toBe(28);
+  });
+
+  it('serie diaria acumulada corta en el día de hoy', () => {
+    const rows = dailyComparison(ops, '2026-12', '2026-12-05');
+    expect(rows).toHaveLength(31);
+    expect(rows[1].current).toBe(2000000);
+    expect(rows[4].current).toBe(3500000);
+    expect(rows[5].current).toBeNull();
+    expect(rows[29].previous).toBe(6000000);
+    expect(rows[30].previous).toBeNull(); // noviembre tiene 30 días
+  });
+
+  it('proyecta según el ritmo y cuenta gastos ya agendados', () => {
+    const p = projectMonth(ops, '2026-12', '2026-12-05', 10000000);
+    expect(p.status).toBe('live');
+    // 35.000 en 5 días => 7.000/día × 31 = 217.000 + 9.999 agendado
+    expect(p.linear).toBe(Math.round(3500000 + (3500000 / 5) * 26 + 999900));
+    // Con historial: noviembre gastó 50.000 después del día 5; ritmo actual 3,5× (acotado a 2×)
+    expect(p.method).toBe('history');
+    expect(p.projected).toBe(3500000 + 5000000 * 2);
+    // Sin historial, se usa la estimación lineal
+    const solo = projectMonth(ops.filter((o) => o.date >= '2026-12-01'), '2026-12', '2026-12-05', 0);
+    expect(solo.method).toBe('linear');
+    expect(solo.projected).toBe(solo.linear);
+    expect(projectMonth(ops, '2026-11', '2026-12-05', 0).status).toBe('closed');
+    expect(projectMonth(ops, '2027-01', '2026-12-05', 0).status).toBe('future');
+  });
+
+  it('saldo de cierre', () => {
+    expect(closingBalance(ops, [{ month: '2026-11', openingBalance: 7000000 }], '2026-11')).toBe(1000000);
+  });
+
+  it('totales por categoría con porcentaje y categorías eliminadas', () => {
+    const cats = defaultCategories().map((c) => (c.id === 'exp-transporte' ? { ...c, archived: true } : c));
+    const t = totalsByCategory(
+      [op({ amount: 300, date: '2026-12-01' }), op({ amount: 100, date: '2026-12-01', categoryId: 'exp-transporte' })],
+      cats,
+      'expense',
+    );
+    expect(t[0]).toMatchObject({ categoryId: 'exp-alimentos', amount: 300, ratio: 0.75 });
+    expect(t[1]).toMatchObject({ name: 'Transporte', archived: true });
+  });
+});
+
+describe('presupuestos', () => {
+  const budgets: Budget[] = [
+    { id: '2026-10:a', month: '2026-10', categoryId: 'a', amount: 100 },
+    { id: '2026-12:a', month: '2026-12', categoryId: 'a', amount: 0 },
+  ];
+  it('hereda del último mes definido', () => {
+    expect(budgetsForMonth(budgets, '2026-11').byCategory.get('a')).toBe(100);
+    expect(budgetsForMonth(budgets, '2026-11').sourceMonth).toBe('2026-10');
+    expect(budgetsForMonth(budgets, '2026-12').byCategory.has('a')).toBe(false);
+    expect(budgetsForMonth(budgets, '2026-09').sourceMonth).toBeNull();
+  });
+  it('estado del presupuesto', () => {
+    expect(budgetStatus(50, 100)).toBe('ok');
+    expect(budgetStatus(80, 100)).toBe('warning');
+    expect(budgetStatus(100, 100)).toBe('reached');
+    expect(budgetStatus(101, 100)).toBe('over');
+  });
+  it('promedios de meses anteriores desde el primer registro', () => {
+    const ops = [op({ amount: 3000, date: '2026-10-05' }), op({ amount: 1000, date: '2026-11-05' }), op({ amount: 99999, date: '2026-12-01' })];
+    const avg = categoryAverages(ops, '2026-12', 3);
+    expect(avg.months).toBe(2);
+    expect(avg.byCategory.get('exp-alimentos')).toBe(2000);
+  });
+});
+
+describe('importación / exportación', () => {
+  const base: AppData = {
+    categories: defaultCategories(),
+    operations: [op({ amount: 1000, date: '2026-12-01' })],
+    budgets: [{ id: '2026-12:exp-alimentos', month: '2026-12', categoryId: 'exp-alimentos', amount: 2500000 }],
+    monthBalances: [{ month: '2026-12', openingBalance: 100 }],
+    settings: DEFAULT_SETTINGS,
+  };
+
+  it('ida y vuelta sin pérdida', () => {
+    const res = parseImport(JSON.stringify(buildExport(base)));
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.data).toEqual(base);
+  });
+
+  it('rechaza archivos inválidos', () => {
+    expect(parseImport('no json').ok).toBe(false);
+    expect(parseImport('{"foo":1}').ok).toBe(false);
+    const bad = buildExport({ ...base, operations: [{ ...base.operations[0], amount: 10.5 }] });
+    expect(parseImport(JSON.stringify(bad)).ok).toBe(false);
+    const orphan = buildExport({ ...base, operations: [{ ...base.operations[0], categoryId: 'nope' }] });
+    expect(parseImport(JSON.stringify(orphan)).ok).toBe(false);
+  });
+
+  it('combinar no duplica (por id ni por contenido)', () => {
+    const again = mergeData(base, base);
+    expect(again.stats.operationsAdded).toBe(0);
+    expect(again.data.operations).toHaveLength(1);
+    const sameContent = { ...base, operations: [{ ...base.operations[0], id: 'other' }, op({ amount: 5, date: '2026-12-02' })] };
+    const m = mergeData(base, sameContent);
+    expect(m.stats.operationsAdded).toBe(1);
+    expect(m.stats.operationsSkipped).toBe(1);
+  });
+});
