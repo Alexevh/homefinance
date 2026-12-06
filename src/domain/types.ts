@@ -25,6 +25,14 @@ export interface Operation {
   categoryId: string;
   date: ISODate;
   notes?: string;
+  /**
+   * Solo si la operación se registró en una moneda distinta de la principal:
+   * moneda original, importe original (centésimos) y cotización usada
+   * ("1 moneda fuerte = rate moneda débil"). `amount` está siempre en la moneda principal.
+   */
+  currency?: string;
+  originalAmount?: Cents;
+  rate?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -44,11 +52,31 @@ export interface MonthBalance {
 }
 
 export interface Settings {
+  /** Moneda principal: la de los totales, gráficas y presupuestos. */
   currency: string;
   locale: string;
+  /** Permite registrar operaciones también en la moneda secundaria. */
+  multiCurrency: boolean;
+  secondaryCurrency: string;
+  /** Último tipo de cambio usado (se precarga en el formulario). */
+  lastRate: number | null;
 }
 
-export const DEFAULT_SETTINGS: Settings = { currency: 'UYU', locale: 'es-UY' };
+export const DEFAULT_SETTINGS: Settings = {
+  currency: 'USD',
+  locale: 'es-UY',
+  multiCurrency: true,
+  secondaryCurrency: 'UYU',
+  lastRate: null,
+};
+
+/** Completa ajustes guardados por versiones anteriores y corrige combinaciones inválidas. */
+export function normalizeSettings(s: Partial<Settings> | undefined): Settings {
+  const out: Settings = { ...DEFAULT_SETTINGS, ...(s ?? {}) };
+  if (out.secondaryCurrency === out.currency) out.secondaryCurrency = out.currency === 'UYU' ? 'USD' : 'UYU';
+  if (out.lastRate != null && !(out.lastRate > 0)) out.lastRate = null;
+  return out;
+}
 
 export interface AppData {
   categories: Category[];

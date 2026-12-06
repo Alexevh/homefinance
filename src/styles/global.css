@@ -306,6 +306,8 @@ button { font: inherit; color: inherit; }
 .op-meta { color: var(--text-3); font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .op-amount { font-weight: 600; white-space: nowrap; }
 .op-amount.income { color: var(--income); }
+.op-amount { text-align: right; }
+.op-orig { display: block; font-size: 0.74rem; font-weight: 400; color: var(--text-3); }
 .op-actions { display: flex; gap: 2px; }
 .day-header { font-size: 0.78rem; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; padding: 14px 4px 4px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; }
 

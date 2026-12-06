@@ -50,7 +50,7 @@ function getFormatter(locale: string, currency: string, decimals: boolean) {
 }
 
 let currentLocale = 'es-UY';
-let currentCurrency = 'UYU';
+let currentCurrency = 'USD';
 
 export function setMoneyFormat(locale: string, currency: string) {
   currentLocale = locale;
@@ -69,6 +69,16 @@ export function formatMoney(cents: Cents, opts: { forceDecimals?: boolean; compa
   }
   const decimals = opts.forceDecimals || cents % 100 !== 0;
   return getFormatter(currentLocale, currentCurrency, decimals).format(cents / 100);
+}
+
+/** Formatea centésimos en una moneda concreta (p. ej. el importe original de una operación). */
+export function formatMoneyIn(cents: Cents, currency: string): string {
+  const decimals = cents % 100 !== 0;
+  return getFormatter(currentLocale, currency, decimals).format(cents / 100);
+}
+
+export function getPrimaryCurrency(): string {
+  return currentCurrency;
 }
 
 /** Valor para precargar un input de importe ("1234,5"). */

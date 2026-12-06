@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
 import { isValidISODate, todayISO } from '../domain/dates';
-import { formatMoney } from '../domain/money';
+import { convertToPrimary, formatRate, parseRate, quotePair, rateToInput } from '../domain/fx';
+import { formatMoney, formatMoneyIn } from '../domain/money';
 import type { Cents, OperationType } from '../domain/types';
 import { useFinanceStore } from '../store/useFinanceStore';
 import { ConfirmDialog, Modal, AmountInput, Segmented } from './ui';
 
 interface Errors {
   amount?: string;
+  rate?: string;
   description?: string;
   categoryId?: string;
   date?: string;
@@ -28,9 +30,22 @@ function OperationForm() {
   const deleteOperation = useFinanceStore((s) => s.deleteOperation);
   const close = useFinanceStore((s) => s.closeQuickAdd);
   const toast = useFinanceStore((s) => s.toast);
+  const settings = useFinanceStore((s) => s.settings);
+  const primary = settings.currency;
+
+  // Monedas disponibles: principal + secundaria (si está habilitada) + la de la operación editada.
+  const currencyOptions = [...new Set([primary, ...(settings.multiCurrency ? [settings.secondaryCurrency] : []), ...(editing?.currency ? [editing.currency] : [])])];
+  const [currency, setCurrency] = useState(editing?.currency ?? primary);
+  const [rate, setRate] = useState<number | null>(editing?.rate ?? settings.lastRate);
+  const [rateRaw, setRateRaw] = useState(() => {
+    const r = editing?.rate ?? settings.lastRate;
+    return r ? rateToInput(r) : '';
+  });
+  const isForeign = currency !== primary;
+  const [strong, weak] = quotePair(currency, primary);
 
   const [type, setType] = useState<OperationType>(editing?.type ?? preset?.type ?? 'expense');
-  const [amount, setAmount] = useState<Cents | null>(editing?.amount ?? preset?.amount ?? null);
+  const [amount, setAmount] = useState<Cents | null>(editing?.originalAmount ?? editing?.amount ?? preset?.amount ?? null);
   const [amountRaw, setAmountRaw] = useState('');
   const [description, setDescription] = useState(editing?.description ?? preset?.description ?? '');
   const [categoryId, setCategoryId] = useState(editing?.categoryId ?? preset?.categoryId ?? '');
@@ -81,6 +96,7 @@ function OperationForm() {
     else if (amount <= 0) e.amount = 'El importe debe ser mayor que cero.';
     if (!description.trim()) e.description = 'Ingresá una descripción.';
     else if (description.trim().length > 200) e.description = 'Máximo 200 caracteres.';
+    if (isForeign && rate == null) e.rate = rateRaw.trim() ? 'Tipo de cambio inválido. Ej.: 40,25' : 'Ingresá el tipo de cambio.';
     if (!effectiveCategory) e.categoryId = 'Elegí una categoría.';
     if (!isValidISODate(date)) e.date = 'Fecha inválida.';
     return e;
@@ -92,16 +108,20 @@ function OperationForm() {
     if (Object.keys(e).length) return;
     setSaving(true);
     try {
+      const fx = isForeign ? { currency, originalAmount: amount!, rate: rate! } : undefined;
+      const converted = fx ? convertToPrimary(fx.originalAmount, currency, primary, fx.rate) : amount!;
       await saveOperation({
         id: editing?.id,
         type,
-        amount: amount!,
+        amount: converted,
+        fx,
         description,
         categoryId: effectiveCategory,
         date,
         notes,
       });
-      toast(editing ? 'Operación actualizada' : `${type === 'expense' ? 'Gasto' : 'Ingreso'} de ${formatMoney(amount!)} registrado`);
+      const shown = fx ? `${formatMoneyIn(amount!, currency)} (≈ ${formatMoney(converted)})` : formatMoney(amount!);
+      toast(editing ? 'Operación actualizada' : `${type === 'expense' ? 'Gasto' : 'Ingreso'} de ${shown} registrado`);
       if (addAnother) {
         setAmount(null);
         setAmountRaw('');
@@ -165,7 +185,19 @@ function OperationForm() {
             />
           </div>
           <div className="field full">
-            <label htmlFor="op-amount">Importe ($)</label>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <label htmlFor="op-amount">Importe ({currency})</label>
+              {currencyOptions.length > 1 && (
+                <Segmented
+                  value={currency}
+                  onChange={(c) => {
+                    setCurrency(c);
+                    setErrors((e) => ({ ...e, rate: undefined }));
+                  }}
+                  options={currencyOptions.map((c) => ({ value: c, label: c }))}
+                />
+              )}
+            </div>
             <AmountInput
               id="op-amount"
               className="input amount-input"
@@ -179,6 +211,42 @@ function OperationForm() {
             />
             {errors.amount && <span className="field-error">{errors.amount}</span>}
           </div>
+          {isForeign && (
+            <div className="field full">
+              <label htmlFor="op-rate">Tipo de cambio</label>
+              <div className="row" style={{ flexWrap: 'nowrap' }}>
+                <span className="small" style={{ whiteSpace: 'nowrap', color: 'var(--text-2)' }}>1 {strong} =</span>
+                <input
+                  id="op-rate"
+                  className={`input${errors.rate ? ' invalid' : ''}`}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="40,00"
+                  value={rateRaw}
+                  style={{ maxWidth: 140, textAlign: 'right' }}
+                  onChange={(e) => {
+                    setRateRaw(e.target.value);
+                    setRate(parseRate(e.target.value));
+                    if (errors.rate) setErrors((er) => ({ ...er, rate: undefined }));
+                  }}
+                />
+                <span className="small" style={{ color: 'var(--text-2)' }}>{weak}</span>
+                <span className="spacer" />
+                {amount != null && rate != null && (
+                  <span className="small" style={{ whiteSpace: 'nowrap' }}>
+                    ≈ <strong>{formatMoney(convertToPrimary(amount, currency, primary, rate))}</strong>
+                  </span>
+                )}
+              </div>
+              {errors.rate ? (
+                <span className="field-error">{errors.rate}</span>
+              ) : (
+                <span className="small muted">
+                  Usá la cotización a la que cambiaste.{settings.lastRate && !editing ? ` Último usado: ${formatRate(settings.lastRate)}.` : ''}
+                </span>
+              )}
+            </div>
+          )}
           <div className="field full">
             <label htmlFor="op-desc">Descripción</label>
             <input
@@ -245,7 +313,7 @@ function OperationForm() {
       {confirmDelete && editing && (
         <ConfirmDialog
           title="Eliminar operación"
-          message={`¿Eliminar "${editing.description}" por ${formatMoney(editing.amount)}? Esta acción no se puede deshacer.`}
+          message={`¿Eliminar "${editing.description}" por ${editing.currency && editing.originalAmount != null ? formatMoneyIn(editing.originalAmount, editing.currency) : formatMoney(editing.amount)}? Esta acción no se puede deshacer.`}
           confirmLabel="Eliminar"
           danger
           onCancel={() => setConfirmDelete(false)}

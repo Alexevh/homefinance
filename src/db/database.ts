@@ -4,7 +4,7 @@
  */
 import Dexie, { type Table } from 'dexie';
 import type { AppData, Budget, Category, MonthBalance, Operation, Settings } from '../domain/types';
-import { DEFAULT_SETTINGS } from '../domain/types';
+import { DEFAULT_SETTINGS, normalizeSettings } from '../domain/types';
 import { defaultCategories } from '../domain/defaults';
 
 interface SettingsRow extends Settings {
@@ -47,8 +47,8 @@ export async function loadAll(): Promise<AppData> {
       db.budgets.toArray(),
       db.monthBalances.toArray(),
     ]);
-    const { key: _key, ...settings } = settingsRow;
-    return { categories, operations, budgets, monthBalances, settings };
+    const { key: _key, ...stored } = settingsRow;
+    return { categories, operations, budgets, monthBalances, settings: normalizeSettings(stored) };
   });
 }
 

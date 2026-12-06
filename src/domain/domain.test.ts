@@ -12,9 +12,10 @@ import {
 import { addMonths, daysInMonth, formatDate, isValidISODate, monthRange } from './dates';
 import { defaultCategories } from './defaults';
 import { buildExport, mergeData, parseImport } from './importExport';
-import { formatMoney, parseAmount } from './money';
+import { convertToPrimary, parseRate, quotePair } from './fx';
+import { formatMoney, formatMoneyIn, parseAmount, setMoneyFormat } from './money';
 import type { AppData, Budget, Operation } from './types';
-import { DEFAULT_SETTINGS } from './types';
+import { DEFAULT_SETTINGS, normalizeSettings } from './types';
 
 let seq = 0;
 function op(p: Partial<Operation> & Pick<Operation, 'amount' | 'date'>): Operation {
@@ -47,8 +48,43 @@ describe('money', () => {
     expect((parseAmount('0,1')! + parseAmount('0,2')!)).toBe(30);
   });
   it('formatea en es-UY', () => {
+    setMoneyFormat('es-UY', 'UYU');
     expect(formatMoney(123456).replace(/\s/g, ' ')).toBe('$ 1.234,56');
     expect(formatMoney(10000000).replace(/\s/g, ' ')).toBe('$ 100.000');
+  });
+});
+
+describe('monedas', () => {
+  it('cotiza siempre 1 moneda fuerte = X moneda débil', () => {
+    expect(quotePair('UYU', 'USD')).toEqual(['USD', 'UYU']);
+    expect(quotePair('USD', 'UYU')).toEqual(['USD', 'UYU']);
+    expect(quotePair('UYU', 'ARS')).toEqual(['UYU', 'ARS']);
+  });
+  it('convierte a la moneda principal en centésimos enteros', () => {
+    // $U 2.500 a 40 => US$ 62,50
+    expect(convertToPrimary(250000, 'UYU', 'USD', 40)).toBe(6250);
+    // redondeo: $U 1.000 a 40,25 => 24,8447... => US$ 24,84
+    expect(convertToPrimary(100000, 'UYU', 'USD', 40.25)).toBe(2484);
+    // principal en pesos: US$ 100 a 40,25 => $U 4.025
+    expect(convertToPrimary(10000, 'USD', 'UYU', 40.25)).toBe(402500);
+    expect(convertToPrimary(12345, 'USD', 'USD', 99)).toBe(12345);
+    expect(() => convertToPrimary(100, 'UYU', 'USD', 0)).toThrow();
+  });
+  it('parsea tipos de cambio', () => {
+    expect(parseRate('40,25')).toBe(40.25);
+    expect(parseRate('40.25')).toBe(40.25);
+    expect(parseRate('1.040,5')).toBe(1040.5);
+    expect(parseRate('39,12345')).toBeNull();
+    for (const s of ['', '0', 'abc', '-1', '1,2,3']) expect(parseRate(s)).toBeNull();
+  });
+  it('formatea importes en otra moneda', () => {
+    expect(formatMoneyIn(6250, 'USD').replace(/\s/g, ' ')).toBe('US$ 62,50');
+  });
+  it('normaliza ajustes de versiones anteriores', () => {
+    const s = normalizeSettings({ currency: 'UYU', locale: 'es-UY' });
+    expect(s).toMatchObject({ currency: 'UYU', secondaryCurrency: 'USD', multiCurrency: true, lastRate: null });
+    expect(normalizeSettings(undefined)).toEqual(DEFAULT_SETTINGS);
+    expect(DEFAULT_SETTINGS).toMatchObject({ currency: 'USD', secondaryCurrency: 'UYU', multiCurrency: true });
   });
 });
 
@@ -187,6 +223,18 @@ describe('importación / exportación', () => {
     const res = parseImport(JSON.stringify(buildExport(base)));
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.data).toEqual(base);
+  });
+
+  it('conserva operaciones en otra moneda y acepta exportaciones antiguas', () => {
+    const fxOp = { ...op({ amount: 6250, date: '2026-12-03' }), currency: 'UYU', originalAmount: 250000, rate: 40 };
+    const res = parseImport(JSON.stringify(buildExport({ ...base, operations: [fxOp] })));
+    expect(res.ok && res.data.operations[0]).toEqual(fxOp);
+    const old = buildExport(base) as { data: { settings: object } };
+    old.data.settings = { currency: 'UYU', locale: 'es-UY' };
+    const r2 = parseImport(JSON.stringify(old));
+    expect(r2.ok && r2.data.settings).toMatchObject({ currency: 'UYU', secondaryCurrency: 'USD', multiCurrency: true });
+    const incomplete = { ...fxOp, rate: undefined };
+    expect(parseImport(JSON.stringify(buildExport({ ...base, operations: [incomplete] }))).ok).toBe(false);
   });
 
   it('rechaza archivos inválidos', () => {

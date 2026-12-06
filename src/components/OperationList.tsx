@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { formatDate, formatShortDate } from '../domain/dates';
-import { formatMoney } from '../domain/money';
+import { formatRate } from '../domain/fx';
+import { formatMoney, formatMoneyIn } from '../domain/money';
 import type { Operation } from '../domain/types';
 import { useFinanceStore } from '../store/useFinanceStore';
 import { IconEdit, IconTrash } from './Icons';
@@ -44,8 +45,18 @@ export function OperationList({ operations, groupByDay = false, limit }: { opera
           </div>
         </div>
         <span className={`op-amount ${o.type}`}>
-          {o.type === 'income' ? '+' : '−'}
-          {formatMoney(o.amount)}
+          {o.currency && o.originalAmount != null ? (
+            <>
+              {o.type === 'income' ? '+' : '−'}
+              {formatMoneyIn(o.originalAmount, o.currency)}
+              <span className="op-orig" title={`Tipo de cambio ${formatRate(o.rate ?? 0)}`}>≈ {formatMoney(o.amount)} · TC {formatRate(o.rate ?? 0)}</span>
+            </>
+          ) : (
+            <>
+              {o.type === 'income' ? '+' : '−'}
+              {formatMoney(o.amount)}
+            </>
+          )}
         </span>
         <div className="op-actions">
           <button className="icon-btn" aria-label={`Editar ${o.description}`} onClick={() => openQuickAdd({ editing: o })}>
@@ -65,7 +76,7 @@ export function OperationList({ operations, groupByDay = false, limit }: { opera
       {toDelete && (
         <ConfirmDialog
           title="Eliminar operación"
-          message={`¿Eliminar "${toDelete.description}" por ${formatMoney(toDelete.amount)}? Esta acción no se puede deshacer.`}
+          message={`¿Eliminar "${toDelete.description}" por ${toDelete.currency && toDelete.originalAmount != null ? formatMoneyIn(toDelete.originalAmount, toDelete.currency) : formatMoney(toDelete.amount)}? Esta acción no se puede deshacer.`}
           confirmLabel="Eliminar"
           danger
           onCancel={() => setToDelete(null)}

@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { isValidISODate, isValidMonth } from './dates';
 import type { AppData, Category, Operation } from './types';
-import { DEFAULT_SETTINGS } from './types';
+import { DEFAULT_SETTINGS, normalizeSettings } from './types';
+import { CURRENCY_CODES } from './fx';
 
 export const EXPORT_FORMAT = 'homefinance-export';
 export const EXPORT_VERSION = 1;
@@ -28,9 +29,15 @@ const operationSchema = z.object({
   categoryId: z.string().min(1),
   date: isoDate,
   notes: z.string().max(1000).optional(),
+  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  originalAmount: cents.optional(),
+  rate: z.number().positive().finite().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
-});
+}).refine(
+  (o) => (o.currency === undefined) === (o.originalAmount === undefined) && (o.currency === undefined) === (o.rate === undefined),
+  'Una operación en otra moneda debe incluir moneda, importe original y tipo de cambio',
+);
 
 const budgetSchema = z.object({
   id: z.string().min(1),
@@ -42,8 +49,11 @@ const budgetSchema = z.object({
 const monthBalanceSchema = z.object({ month, openingBalance: z.number().int() });
 
 const settingsSchema = z.object({
-  currency: z.string().regex(/^[A-Z]{3}$/),
+  currency: z.string().refine((c) => CURRENCY_CODES.includes(c), 'Moneda no soportada'),
   locale: z.string().min(2),
+  multiCurrency: z.boolean().optional(),
+  secondaryCurrency: z.string().refine((c) => CURRENCY_CODES.includes(c), 'Moneda no soportada').optional(),
+  lastRate: z.number().positive().nullable().optional(),
 });
 
 export const exportSchema = z.object({
@@ -81,7 +91,7 @@ export function parseImport(text: string): ParseResult {
     if (res.error.issues.length > 8) errors.push(`… y ${res.error.issues.length - 8} errores más.`);
     return { ok: false, errors };
   }
-  const data = res.data.data as AppData;
+  const data = { ...res.data.data, settings: normalizeSettings(res.data.data.settings) } as AppData;
   const errors: string[] = [];
   const warnings: string[] = [];
 

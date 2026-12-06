@@ -4,23 +4,14 @@ import { IconAlert, IconDownload, IconUpload } from '../components/Icons';
 import { ConfirmDialog, Modal } from '../components/ui';
 import { formatDate, todayISO } from '../domain/dates';
 import { buildExport, parseImport } from '../domain/importExport';
+import { CURRENCIES, formatRate, parseRate, quotePair, rateToInput } from '../domain/fx';
 import type { AppData } from '../domain/types';
 import { selectAppData, useFinanceStore } from '../store/useFinanceStore';
-
-const CURRENCIES = [
-  { code: 'UYU', label: 'Peso uruguayo (UYU)' },
-  { code: 'USD', label: 'Dólar estadounidense (USD)' },
-  { code: 'ARS', label: 'Peso argentino (ARS)' },
-  { code: 'BRL', label: 'Real brasileño (BRL)' },
-  { code: 'EUR', label: 'Euro (EUR)' },
-];
 
 export function SettingsPage() {
   const operations = useFinanceStore((s) => s.operations);
   const categories = useFinanceStore((s) => s.categories);
   const budgets = useFinanceStore((s) => s.budgets);
-  const settings = useFinanceStore((s) => s.settings);
-  const updateSettings = useFinanceStore((s) => s.updateSettings);
   const resetAll = useFinanceStore((s) => s.resetAll);
   const toast = useFinanceStore((s) => s.toast);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -113,24 +104,7 @@ export function SettingsPage() {
           <p className="small muted">Creá, renombrá, cambiá colores o eliminá categorías de ingresos y gastos.</p>
         </div>
 
-        <div className="card">
-          <div className="card-header"><h2>Preferencias</h2></div>
-          <div className="field" style={{ maxWidth: 320 }}>
-            <label htmlFor="currency">Moneda</label>
-            <select
-              id="currency"
-              className="select"
-              value={settings.currency}
-              onChange={async (e) => {
-                await updateSettings({ currency: e.target.value });
-                toast('Moneda actualizada');
-              }}
-            >
-              {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
-            </select>
-            <span className="small muted">Solo cambia cómo se muestran los importes; no convierte valores.</span>
-          </div>
-        </div>
+        <CurrencySettings />
 
         <div className="card">
           <div className="card-header"><h2>Borrar datos</h2></div>
@@ -255,5 +229,126 @@ function ImportDialog({ pending, onClose }: { pending: { data: AppData; warnings
         />
       )}
     </>
+  );
+}
+
+function CurrencySettings() {
+  const settings = useFinanceStore((s) => s.settings);
+  const hasOps = useFinanceStore((s) => s.operations.length > 0);
+  const updateSettings = useFinanceStore((s) => s.updateSettings);
+  const toast = useFinanceStore((s) => s.toast);
+  const [rateRaw, setRateRaw] = useState(settings.lastRate ? rateToInput(settings.lastRate) : '');
+  const [rateError, setRateError] = useState('');
+  const [strong, weak] = quotePair(settings.currency, settings.secondaryCurrency);
+  const label = (code: string) => `${CURRENCIES.find((c) => c.code === code)?.label ?? code} (${code})`;
+
+  async function saveRate() {
+    if (!rateRaw.trim()) {
+      if (settings.lastRate !== null) await updateSettings({ lastRate: null });
+      setRateError('');
+      return;
+    }
+    const r = parseRate(rateRaw);
+    if (r == null) return setRateError('Tipo de cambio inválido. Ej.: 40,25');
+    setRateError('');
+    if (r !== settings.lastRate) {
+      await updateSettings({ lastRate: r });
+      toast('Tipo de cambio de referencia actualizado');
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="card-header"><h2>Monedas</h2></div>
+      <div className="stack" style={{ gap: 16 }}>
+        <div className="field" style={{ maxWidth: 360 }}>
+          <label htmlFor="currency">Moneda principal</label>
+          <select
+            id="currency"
+            className="select"
+            value={settings.currency}
+            onChange={async (e) => {
+              const currency = e.target.value;
+              const secondaryCurrency = currency === settings.secondaryCurrency ? settings.currency : settings.secondaryCurrency;
+              await updateSettings({ currency, secondaryCurrency });
+              toast('Moneda principal actualizada');
+            }}
+          >
+            {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{label(c.code)}</option>)}
+          </select>
+          <span className="small muted">
+            Es la moneda de los totales, gráficas y presupuestos.
+            {hasOps && ' Cambiarla no convierte los importes ya registrados: solo cambia cómo se muestran.'}
+          </span>
+        </div>
+
+        <label className="row" style={{ alignItems: 'flex-start', flexWrap: 'nowrap', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={settings.multiCurrency}
+            style={{ marginTop: 4 }}
+            onChange={async (e) => {
+              await updateSettings({ multiCurrency: e.target.checked });
+              toast(e.target.checked ? 'Segunda moneda habilitada' : 'Segunda moneda deshabilitada');
+            }}
+          />
+          <span>
+            <strong>Registrar operaciones también en otra moneda</strong>
+            <div className="small muted">
+              Al cargar una operación podés elegir la moneda. Las de la moneda secundaria se convierten a la principal con el
+              tipo de cambio que indiques, y se guarda también el importe original.
+            </div>
+          </span>
+        </label>
+
+        {settings.multiCurrency && (
+          <div className="form-grid" style={{ maxWidth: 560 }}>
+            <div className="field">
+              <label htmlFor="secondary">Moneda secundaria</label>
+              <select
+                id="secondary"
+                className="select"
+                value={settings.secondaryCurrency}
+                onChange={async (e) => {
+                  await updateSettings({ secondaryCurrency: e.target.value, lastRate: null });
+                  setRateRaw('');
+                  toast('Moneda secundaria actualizada');
+                }}
+              >
+                {CURRENCIES.filter((c) => c.code !== settings.currency).map((c) => (
+                  <option key={c.code} value={c.code}>{label(c.code)}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="ref-rate">Tipo de cambio de referencia</label>
+              <div className="row" style={{ flexWrap: 'nowrap' }}>
+                <span className="small" style={{ whiteSpace: 'nowrap', color: 'var(--text-2)' }}>1 {strong} =</span>
+                <input
+                  id="ref-rate"
+                  className={`input${rateError ? ' invalid' : ''}`}
+                  inputMode="decimal"
+                  placeholder="40,00"
+                  value={rateRaw}
+                  style={{ textAlign: 'right' }}
+                  onChange={(e) => setRateRaw(e.target.value)}
+                  onBlur={() => void saveRate()}
+                  onKeyDown={(e) => e.key === 'Enter' && void saveRate()}
+                />
+                <span className="small" style={{ color: 'var(--text-2)' }}>{weak}</span>
+              </div>
+              {rateError ? (
+                <span className="field-error">{rateError}</span>
+              ) : (
+                <span className="small muted">
+                  Se precarga al registrar operaciones y se actualiza con el último usado
+                  {settings.lastRate ? ` (actual: ${formatRate(settings.lastRate)})` : ''}.
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

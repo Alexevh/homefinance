@@ -18,7 +18,7 @@ import {
   type Projection,
 } from '../domain/analytics';
 import { addMonths, currentMonth, formatMonth, isValidMonth, monthOf, todayISO } from '../domain/dates';
-import { formatMoney, formatPercent } from '../domain/money';
+import { formatMoney, formatPercent, getPrimaryCurrency } from '../domain/money';
 import type { Cents, MonthKey } from '../domain/types';
 import { useFinanceStore } from '../store/useFinanceStore';
 
@@ -358,7 +358,7 @@ function OpeningBalanceDialog({ month, current, suggested, onClose }: { month: M
           contabiliza como ingreso, solo se suma a los fondos disponibles.
         </p>
         <div className="field">
-          <label htmlFor="opening">Importe ($)</label>
+          <label htmlFor="opening">Importe ({getPrimaryCurrency()})</label>
           <AmountInput id="opening" className="input amount-input" value={value} autoFocus invalid={invalid} onChange={(v, r) => { setValue(v); setRaw(r); }} />
           {invalid && <span className="field-error">Importe inválido.</span>}
         </div>

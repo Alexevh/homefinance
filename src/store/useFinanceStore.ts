@@ -19,6 +19,8 @@ export interface OperationInput {
   categoryId: string;
   date: ISODate;
   notes?: string;
+  /** Si se registró en otra moneda: moneda, importe original y cotización. */
+  fx?: { currency: string; originalAmount: Cents; rate: number };
 }
 
 export interface CategoryInput {
@@ -113,12 +115,20 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         categoryId: input.categoryId,
         date: input.date,
         notes: input.notes?.trim() || undefined,
+        ...(input.fx ? { currency: input.fx.currency, originalAmount: input.fx.originalAmount, rate: input.fx.rate } : {}),
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
       };
-      await guarded(() => repo.putOperation(op));
+      // Recuerda la cotización para precargarla la próxima vez.
+      const settings = get().settings;
+      const nextSettings = input.fx && input.fx.rate !== settings.lastRate ? { ...settings, lastRate: input.fx.rate } : null;
+      await guarded(async () => {
+        await repo.putOperation(op);
+        if (nextSettings) await repo.putSettings(nextSettings);
+      });
       set((s) => ({
         operations: existing ? s.operations.map((o) => (o.id === op.id ? op : o)) : [...s.operations, op],
+        ...(nextSettings ? { settings: nextSettings } : {}),
       }));
       return op;
     },
