@@ -66,29 +66,6 @@ export function DashboardPage() {
         <div className="grid grid-3-2">
           <div className="card">
             <div className="card-header">
-              <h2>Evolución de gastos</h2>
-              <LineLegend
-                items={[
-                  { label: formatMonth(month), color: 'var(--series-current)' },
-                  { label: formatMonth(prevMonth), color: 'var(--series-previous)', dashed: true },
-                ]}
-              />
-            </div>
-            {summary.expense === 0 && summary.previousExpenseComparable === 0 && daily.every((r) => !r.previous) ? (
-              <Empty>Todavía no hay gastos en estos meses para comparar.</Empty>
-            ) : (
-              <>
-                <DailyComparisonChart rows={daily} currentLabel={formatMonth(month)} previousLabel={formatMonth(prevMonth)} />
-                <ComparisonNote summary={summary} />
-              </>
-            )}
-          </div>
-          <ProjectionCard projection={projection} funds={summary.funds} />
-        </div>
-
-        <div className="grid grid-3-2">
-          <div className="card">
-            <div className="card-header">
               <h2>Gastos por categoría</h2>
               <span className="hint">Tocá una categoría para ver sus operaciones</span>
             </div>
@@ -111,6 +88,29 @@ export function DashboardPage() {
             )}
           </div>
           <IncomeCard summary={summary} month={month} />
+        </div>
+
+        <div className="grid grid-3-2">
+          <div className="card">
+            <div className="card-header">
+              <h2>Evolución de gastos</h2>
+              <LineLegend
+                items={[
+                  { label: formatMonth(month), color: 'var(--series-current)' },
+                  { label: formatMonth(prevMonth), color: 'var(--series-previous)', dashed: true },
+                ]}
+              />
+            </div>
+            {summary.expense === 0 && summary.previousExpenseComparable === 0 && daily.every((r) => !r.previous) ? (
+              <Empty>Todavía no hay gastos en estos meses para comparar.</Empty>
+            ) : (
+              <>
+                <DailyComparisonChart rows={daily} currentLabel={formatMonth(month)} previousLabel={formatMonth(prevMonth)} />
+                <ComparisonNote summary={summary} />
+              </>
+            )}
+          </div>
+          <ProjectionCard projection={projection} funds={summary.funds} />
         </div>
 
         <div className="grid grid-2">
@@ -197,8 +197,7 @@ function ComparisonNote({ summary }: { summary: MonthSummary }) {
 }
 
 function ProjectionCard({ projection: p, funds }: { projection: Projection; funds: Cents }) {
-  const scale = Math.max(p.projected, funds, p.spent, 1);
-  const over = funds > 0 && p.projected > funds;
+  const prevName = formatMonth(p.previousMonth).toLowerCase();
   return (
     <div className="card">
       <div className="card-header">
@@ -206,61 +205,79 @@ function ProjectionCard({ projection: p, funds }: { projection: Projection; fund
         {p.status === 'live' && <span className="badge estimate">Estimación</span>}
         {p.status === 'closed' && <span className="badge">Mes cerrado · valor real</span>}
       </div>
-      {p.status === 'future' ? (
-        <Empty>Este mes aún no comenzó.</Empty>
-      ) : (
+      {p.status === 'future' && <Empty>Este mes aún no comenzó.</Empty>}
+      {p.status === 'nodata' && (
         <>
-          <div className="kpi-label">{p.status === 'live' ? 'Gasto estimado al finalizar el mes' : 'Gasto total del mes'}</div>
-          <div className={`kpi-value ${over ? 'negative' : ''}`}>{formatMoney(p.projected)}</div>
-          <div className="proj-bar" aria-hidden>
-            {p.status === 'live' && <div className={`projected ${over ? 'over' : ''}`} style={{ width: `${(p.projected / scale) * 100}%` }} />}
-            <div className="spent" style={{ width: `${(p.spent / scale) * 100}%` }} />
-            {funds > 0 && <div className="limit" style={{ left: `calc(${(funds / scale) * 100}% - 1px)` }} title="Fondos disponibles" />}
-          </div>
-          <div className="small muted">
-            Barra sólida: gastado · {p.status === 'live' ? 'rayada: proyección · ' : ''}
-            {funds > 0 ? 'línea: fondos del mes' : 'sin fondos registrados'}
-          </div>
-          <div className="proj-stats">
-            <div>
-              <div className="kpi-label">Gastado {p.status === 'live' ? 'hasta hoy' : ''}</div>
-              <div className="kpi-value">{formatMoney(p.spent)}</div>
-            </div>
-            <div>
-              <div className="kpi-label">Fondos del mes</div>
-              <div className="kpi-value">{funds > 0 ? formatMoney(funds) : '—'}</div>
-            </div>
-            <div>
-              <div className="kpi-label">Promedio diario</div>
-              <div className="kpi-value">{formatMoney(p.dailyRate)}</div>
-            </div>
-          </div>
-          {p.status === 'live' && (
+          <Empty>
+            No hay gastos registrados en {prevName} para comparar, así que todavía no se puede proyectar el cierre de este mes.
+          </Empty>
+          <ProjectionStats p={p} funds={funds} />
+          {p.dailyAllowance != null && (
             <p className="small" style={{ marginTop: 12, color: 'var(--text-2)' }}>
-              {p.method === 'history' ? (
-                <>
-                  Calculada con tu ritmo de los primeros {p.elapsed} días comparado con{' '}
-                  {p.historyMonths === 1 ? 'el mes anterior' : `los últimos ${p.historyMonths} meses`}. Extendiendo solo el promedio
-                  diario actual serían {formatMoney(p.linear)}.{' '}
-                </>
-              ) : (
-                <>Calculada con el ritmo de los primeros {p.elapsed} de {p.daysInMonth} días. </>
-              )}
-              {funds > 0 &&
-                (over ? (
-                  <span className="negative">
-                    Al ritmo actual superarías tus fondos por {formatMoney(p.projected - funds)}.
-                  </span>
-                ) : (
-                  <>Te quedarían aprox. <strong>{formatMoney(funds - p.projected)}</strong> al cierre.</>
-                ))}
-              {p.dailyAllowance != null && (
-                <> Para no exceder tus fondos podés gastar hasta <strong>{formatMoney(p.dailyAllowance)}</strong> por día.</>
-              )}
+              Para no exceder tus fondos podés gastar hasta <strong>{formatMoney(p.dailyAllowance)}</strong> por día.
             </p>
           )}
         </>
       )}
+      {(p.status === 'live' || p.status === 'closed') && p.projected != null && (
+        <ProjectionBody p={p} projected={p.projected} funds={funds} prevName={prevName} />
+      )}
+    </div>
+  );
+}
+
+function ProjectionBody({ p, projected, funds, prevName }: { p: Projection; projected: Cents; funds: Cents; prevName: string }) {
+  const live = p.status === 'live';
+  const scale = Math.max(projected, funds, p.spent, 1);
+  const over = funds > 0 && projected > funds;
+  return (
+    <>
+      <div className="kpi-label">{live ? 'Gasto estimado al finalizar el mes' : 'Gasto total del mes'}</div>
+      <div className={`kpi-value ${over ? 'negative' : ''}`}>{formatMoney(projected)}</div>
+      <div className="proj-bar" aria-hidden>
+        {live && <div className={`projected ${over ? 'over' : ''}`} style={{ width: `${(projected / scale) * 100}%` }} />}
+        <div className="spent" style={{ width: `${(p.spent / scale) * 100}%` }} />
+        {funds > 0 && <div className="limit" style={{ left: `calc(${(funds / scale) * 100}% - 1px)` }} title="Fondos disponibles" />}
+      </div>
+      <div className="small muted">
+        Barra sólida: gastado · {live ? 'rayada: proyección · ' : ''}
+        {funds > 0 ? 'línea: fondos del mes' : 'sin fondos registrados'}
+      </div>
+      <ProjectionStats p={p} funds={funds} />
+      {live && (
+        <p className="small" style={{ marginTop: 12, color: 'var(--text-2)' }}>
+          Lo gastado hasta hoy más lo que gastaste en {prevName} del día {p.comparedDay + 1} a fin de mes (
+          {formatMoney(p.previousRest)}).{' '}
+          {funds > 0 &&
+            (over ? (
+              <span className="negative">Si el resto del mes se parece al anterior, superarías tus fondos por {formatMoney(projected - funds)}.</span>
+            ) : (
+              <>Te quedarían aprox. <strong>{formatMoney(funds - projected)}</strong> al cierre.</>
+            ))}
+          {p.dailyAllowance != null && (
+            <> Para no exceder tus fondos podés gastar hasta <strong>{formatMoney(p.dailyAllowance)}</strong> por día.</>
+          )}
+        </p>
+      )}
+    </>
+  );
+}
+
+function ProjectionStats({ p, funds }: { p: Projection; funds: Cents }) {
+  return (
+    <div className="proj-stats">
+      <div>
+        <div className="kpi-label">Gastado {p.status === 'closed' ? '' : 'hasta hoy'}</div>
+        <div className="kpi-value">{formatMoney(p.spent)}</div>
+      </div>
+      <div>
+        <div className="kpi-label">Fondos del mes</div>
+        <div className="kpi-value">{funds > 0 ? formatMoney(funds) : '—'}</div>
+      </div>
+      <div>
+        <div className="kpi-label">Promedio diario</div>
+        <div className="kpi-value">{formatMoney(p.dailyRate)}</div>
+      </div>
     </div>
   );
 }

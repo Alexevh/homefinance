@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useFinanceStore } from '../store/useFinanceStore';
 import { IconDashboard, IconHistory, IconList, IconPlus, IconSettings, IconTag, IconTarget } from './Icons';
+import { MislabeledBanner } from './CurrencyDialogs';
 import { OperationFormDialog } from './OperationForm';
 
 const NAV = [
@@ -41,6 +42,7 @@ export function Layout() {
       </aside>
 
       <main className="main" key={currency}>
+        <MislabeledBanner />
         <Outlet />
       </main>
 

@@ -4,6 +4,7 @@ import { IconAlert, IconDownload, IconUpload } from '../components/Icons';
 import { ConfirmDialog, Modal } from '../components/ui';
 import { formatDate, todayISO } from '../domain/dates';
 import { buildExport, parseImport } from '../domain/importExport';
+import { ChangePrimaryDialog } from '../components/CurrencyDialogs';
 import { CURRENCIES, formatRate, parseRate, quotePair, rateToInput } from '../domain/fx';
 import type { AppData } from '../domain/types';
 import { selectAppData, useFinanceStore } from '../store/useFinanceStore';
@@ -234,7 +235,8 @@ function ImportDialog({ pending, onClose }: { pending: { data: AppData; warnings
 
 function CurrencySettings() {
   const settings = useFinanceStore((s) => s.settings);
-  const hasOps = useFinanceStore((s) => s.operations.length > 0);
+  const hasData = useFinanceStore((s) => s.operations.length > 0 || s.budgets.length > 0 || s.monthBalances.length > 0);
+  const [changingTo, setChangingTo] = useState<string | null>(null);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   const toast = useFinanceStore((s) => s.toast);
   const [rateRaw, setRateRaw] = useState(settings.lastRate ? rateToInput(settings.lastRate) : '');
@@ -259,6 +261,7 @@ function CurrencySettings() {
 
   return (
     <div className="card">
+      {changingTo && <ChangePrimaryDialog next={changingTo} onClose={() => setChangingTo(null)} />}
       <div className="card-header"><h2>Monedas</h2></div>
       <div className="stack" style={{ gap: 16 }}>
         <div className="field" style={{ maxWidth: 360 }}>
@@ -269,6 +272,8 @@ function CurrencySettings() {
             value={settings.currency}
             onChange={async (e) => {
               const currency = e.target.value;
+              // Con datos cargados hay que convertir los importes: se pide el tipo de cambio.
+              if (hasData) return setChangingTo(currency);
               const secondaryCurrency = currency === settings.secondaryCurrency ? settings.currency : settings.secondaryCurrency;
               await updateSettings({ currency, secondaryCurrency });
               toast('Moneda principal actualizada');
@@ -278,7 +283,7 @@ function CurrencySettings() {
           </select>
           <span className="small muted">
             Es la moneda de los totales, gráficas y presupuestos.
-            {hasOps && ' Cambiarla no convierte los importes ya registrados: solo cambia cómo se muestran.'}
+            {hasData && ' Al cambiarla se convierten todos los importes con el tipo de cambio que indiques.'}
           </span>
         </div>
 

@@ -61,11 +61,13 @@ function BudgetEditor({ month }: { month: MonthKey }) {
   const elapsed = elapsedDays(month, today);
   const dim = daysInMonth(month);
   const isLive = elapsed > 0 && elapsed < dim;
+  // Solo se proyecta si el mes anterior tiene gastos registrados (mismo criterio que el dashboard).
+  const canProject = isLive && projectMonth(operations, month, today, 0).status === 'live';
 
-  /** Proyección por categoría (solo mes en curso), mismo método que el dashboard. */
+  /** Proyección por categoría contra el mes anterior. */
   const projectionFor = (catId: string): Cents | null => {
-    if (!isLive) return null;
-    return projectMonth(operations.filter((o) => o.categoryId === catId), month, today, 0).projected;
+    if (!canProject) return null;
+    return projectMonth(operations.filter((o) => o.categoryId === catId), month, today, 0, operations).projected;
   };
 
   const rows = expenseCats.map((c) => {
@@ -110,7 +112,7 @@ function BudgetEditor({ month }: { month: MonthKey }) {
             <div className={`meter ${budgetStatus(totalSpent, totalBudget)}`}><span style={{ width: `${Math.min(100, (totalSpent / totalBudget) * 100)}%` }} /></div>
           )}
         </div>
-        {isLive && (
+        {canProject && (
           <div className="card">
             <div className="kpi-label">Proyección al cierre <span className="badge estimate">Estimación</span></div>
             <div className={`kpi-value ${totalBudget > 0 && totalProj > totalBudget ? 'negative' : ''}`}>{formatMoney(totalProj)}</div>
@@ -188,7 +190,9 @@ function BudgetEditor({ month }: { month: MonthKey }) {
           </button>
         </div>
         <p className="small muted" style={{ marginTop: 12 }}>
-          Los promedios y proyecciones son <strong>estimaciones</strong> basadas en tu historial y ritmo de gasto; no son valores reales.
+          Los promedios y proyecciones son <strong>estimaciones</strong> basadas en tu historial; no son valores reales. La proyección
+          suma lo gastado hasta hoy y lo que gastaste el mes anterior en lo que resta del mes.
+          {isLive && !canProject && ' Como el mes anterior no tiene gastos registrados, no se muestran proyecciones.'}
         </p>
       </div>
 

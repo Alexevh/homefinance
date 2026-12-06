@@ -10,6 +10,7 @@ import { ConfirmDialog } from './ui';
 /** Lista de operaciones (ya ordenadas), opcionalmente agrupadas por día. */
 export function OperationList({ operations, groupByDay = false, limit }: { operations: Operation[]; groupByDay?: boolean; limit?: number }) {
   const categories = useFinanceStore((s) => s.categories);
+  const primary = useFinanceStore((s) => s.settings.currency);
   const openQuickAdd = useFinanceStore((s) => s.openQuickAdd);
   const deleteOperation = useFinanceStore((s) => s.deleteOperation);
   const toast = useFinanceStore((s) => s.toast);
@@ -45,7 +46,7 @@ export function OperationList({ operations, groupByDay = false, limit }: { opera
           </div>
         </div>
         <span className={`op-amount ${o.type}`}>
-          {o.currency && o.originalAmount != null ? (
+          {o.currency && o.currency !== primary && o.originalAmount != null ? (
             <>
               {o.type === 'income' ? '+' : '−'}
               {formatMoneyIn(o.originalAmount, o.currency)}

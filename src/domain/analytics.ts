@@ -177,80 +177,65 @@ export function dailyComparison(ops: Operation[], month: MonthKey, today: ISODat
 }
 
 export interface Projection {
-  /** 'live' = mes en curso (estimación), 'closed' = mes cerrado (valor real), 'future' = sin datos. */
-  status: 'live' | 'closed' | 'future';
+  /**
+   * 'live' = mes en curso con proyección, 'nodata' = mes en curso sin mes anterior para comparar,
+   * 'closed' = mes cerrado (valor real), 'future' = aún no comenzó.
+   */
+  status: 'live' | 'nodata' | 'closed' | 'future';
   spent: Cents;
   elapsed: number;
   daysInMonth: number;
-  /** Estimación principal del gasto al cierre. */
-  projected: Cents;
-  /** Método usado para `projected`. */
-  method: 'linear' | 'history';
-  /** Estimación lineal pura (gasto hasta hoy / días × días del mes). */
-  linear: Cents;
-  /** Meses anteriores usados como referencia (método 'history'). */
-  historyMonths: number;
-  /** Ritmo diario promedio. */
+  /** Gasto estimado al cierre (solo 'live'; en 'closed' es el gasto real). */
+  projected: Cents | null;
+  /** Mes usado como referencia. */
+  previousMonth: MonthKey;
+  /** Día del mes anterior hasta el que se comparó (mismo día, acotado a su largo). */
+  comparedDay: number;
+  /** Lo que se gastó el mes anterior después de `comparedDay`. */
+  previousRest: Cents;
+  /** Ritmo diario promedio (dato real). */
   dailyRate: Cents;
-  /** Gasto diario sugerido para no superar los fondos en lo que resta del mes. */
+  /** Gasto diario disponible para no superar los fondos en lo que resta del mes (dato real, no estimación). */
   dailyAllowance: Cents | null;
 }
 
 /**
- * Proyección al cierre del mes.
- * - Lineal: ritmo diario actual extendido al resto del mes.
- * - Con historial (si hay meses anteriores con gastos): lo que se suele gastar en el resto
- *   del mes según los últimos meses, ajustado por el ritmo actual frente a ese historial.
- *   Así un gasto grande a principio de mes (p. ej. alquiler) no se extrapola a todos los días.
+ * Proyección al cierre del mes, siempre contra el mes anterior:
+ * lo gastado hasta hoy + lo que se gastó el mes anterior desde el mismo día hasta fin de mes.
+ * Si el mes anterior no tiene gastos registrados no se proyecta (mejor sin dato que un dato malo).
+ *
+ * `reference` define si existe un mes anterior con datos (por defecto, las mismas operaciones).
+ * Permite proyectar una sola categoría usando la disponibilidad de datos del total.
  */
-export function projectMonth(ops: Operation[], month: MonthKey, today: ISODate, funds: Cents, historyMonths = 3): Projection {
+export function projectMonth(
+  ops: Operation[],
+  month: MonthKey,
+  today: ISODate,
+  funds: Cents,
+  reference: Operation[] = ops,
+): Projection {
   const dim = daysInMonth(month);
   const elapsed = elapsedDays(month, today);
   const spent = totals(operationsInMonth(ops, month)).expense;
-  const base = { spent, elapsed, daysInMonth: dim, linear: spent, method: 'linear' as const, historyMonths: 0 };
-  if (elapsed === 0) {
-    return { ...base, status: 'future', projected: spent, dailyRate: 0, dailyAllowance: null };
-  }
+  const previousMonth = addMonths(month, -1);
+  const comparedDay = Math.min(elapsed, daysInMonth(previousMonth));
+  const base = { spent, elapsed, daysInMonth: dim, previousMonth, comparedDay, previousRest: 0 };
+  if (elapsed === 0) return { ...base, status: 'future', projected: null, dailyRate: 0, dailyAllowance: null };
   const dailyRate = Math.round(spent / elapsed);
-  if (elapsed >= dim) {
-    return { ...base, status: 'closed', projected: spent, dailyRate, dailyAllowance: null };
-  }
-  // Los gastos con fecha futura dentro del mes ya están en `spent`;
-  // el ritmo se calcula con lo gastado hasta hoy para no inflarlo.
-  const spentToDate = expenseUpToDay(ops, month, elapsed);
-  const scheduled = spent - spentToDate;
-  const rate = spentToDate / elapsed;
-  const linear = Math.max(spent, Math.round(spentToDate + rate * (dim - elapsed) + scheduled));
+  if (elapsed >= dim) return { ...base, status: 'closed', projected: spent, dailyRate, dailyAllowance: null };
 
-  // Historial: meses anteriores con gastos, comparando la misma fracción del mes.
-  const first = earliestMonth(ops);
-  let histToDate = 0;
-  let histRest = 0;
-  let used = 0;
-  for (let i = 1; i <= historyMonths; i++) {
-    const m = addMonths(month, -i);
-    if (!first || m < first) break;
-    const total = totals(operationsInMonth(ops, m)).expense;
-    if (total === 0) continue;
-    const d = Math.min(daysInMonth(m), Math.round((elapsed / dim) * daysInMonth(m)));
-    const toDate = expenseUpToDay(ops, m, d);
-    histToDate += toDate;
-    histRest += total - toDate;
-    used++;
-  }
-  let projected = linear;
-  let method: Projection['method'] = 'linear';
-  if (used > 0) {
-    const pace = histToDate > 0 ? Math.min(2, Math.max(0.5, spentToDate / histToDate)) : 1;
-    projected = Math.max(spent, Math.round(spentToDate + (histRest / used) * pace));
-    method = 'history';
-  }
   const remainingDays = dim - elapsed + 1; // incluye hoy
   const dailyAllowance = funds > 0 ? Math.max(0, Math.floor((funds - spent) / remainingDays)) : null;
-  return {
-    status: 'live', spent, elapsed, daysInMonth: dim, projected, method, linear, historyMonths: used,
-    dailyRate: Math.round(rate), dailyAllowance,
-  };
+  const spentToDate = expenseUpToDay(ops, month, elapsed);
+  const rateToDate = Math.round(spentToDate / elapsed);
+
+  const hasPrevious = totals(operationsInMonth(reference, previousMonth)).expense > 0;
+  if (!hasPrevious) return { ...base, status: 'nodata', projected: null, dailyRate: rateToDate, dailyAllowance };
+
+  const previousRest = totals(operationsInMonth(ops, previousMonth)).expense - expenseUpToDay(ops, previousMonth, comparedDay);
+  // Los gastos ya cargados con fecha futura dentro del mes cuentan: la proyección nunca es menor que lo registrado.
+  const projected = Math.max(spent, spentToDate + previousRest);
+  return { ...base, status: 'live', projected, previousRest, dailyRate: rateToDate, dailyAllowance };
 }
 
 export interface MonthlyTotalsRow extends Totals {

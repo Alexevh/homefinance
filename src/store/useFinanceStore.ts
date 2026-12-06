@@ -60,6 +60,8 @@ interface FinanceState extends AppData {
   setOpeningBalance(month: MonthKey, amount: Cents): Promise<void>;
   updateSettings(s: Partial<Settings>): Promise<void>;
   importData(incoming: AppData, mode: 'replace' | 'merge'): Promise<MergeStats | null>;
+  /** Reemplaza todos los datos por una versión transformada (p. ej. tras un cambio de moneda). */
+  replaceData(next: AppData): Promise<void>;
   resetAll(): Promise<void>;
 
   openQuickAdd(opts?: { editing?: Operation; preset?: Partial<OperationInput> }): void;
@@ -249,6 +251,12 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
       setMoneyFormat(next.settings.locale, next.settings.currency);
       set({ ...next });
       return stats;
+    },
+
+    async replaceData(next) {
+      await guarded(() => repo.replaceAll(next));
+      setMoneyFormat(next.settings.locale, next.settings.currency);
+      set({ ...next });
     },
 
     async resetAll() {

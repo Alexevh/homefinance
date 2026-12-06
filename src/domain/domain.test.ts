@@ -153,20 +153,34 @@ describe('resumen del mes', () => {
     expect(rows[30].previous).toBeNull(); // noviembre tiene 30 días
   });
 
-  it('proyecta según el ritmo y cuenta gastos ya agendados', () => {
+  it('proyecta contra el mes anterior: gastado hasta hoy + resto del mes anterior', () => {
     const p = projectMonth(ops, '2026-12', '2026-12-05', 10000000);
     expect(p.status).toBe('live');
-    // 35.000 en 5 días => 7.000/día × 31 = 217.000 + 9.999 agendado
-    expect(p.linear).toBe(Math.round(3500000 + (3500000 / 5) * 26 + 999900));
-    // Con historial: noviembre gastó 50.000 después del día 5; ritmo actual 3,5× (acotado a 2×)
-    expect(p.method).toBe('history');
-    expect(p.projected).toBe(3500000 + 5000000 * 2);
-    // Sin historial, se usa la estimación lineal
-    const solo = projectMonth(ops.filter((o) => o.date >= '2026-12-01'), '2026-12', '2026-12-05', 0);
-    expect(solo.method).toBe('linear');
-    expect(solo.projected).toBe(solo.linear);
-    expect(projectMonth(ops, '2026-11', '2026-12-05', 0).status).toBe('closed');
-    expect(projectMonth(ops, '2027-01', '2026-12-05', 0).status).toBe('future');
+    expect(p.comparedDay).toBe(5);
+    // noviembre después del día 5: 50.000; diciembre hasta hoy: 35.000
+    expect(p.previousRest).toBe(5000000);
+    expect(p.projected).toBe(3500000 + 5000000);
+    expect(projectMonth(ops, '2026-11', '2026-12-05', 0)).toMatchObject({ status: 'closed', projected: 6000000 });
+    expect(projectMonth(ops, '2027-01', '2026-12-05', 0)).toMatchObject({ status: 'future', projected: null });
+  });
+
+  it('no proyecta si el mes anterior no tiene gastos', () => {
+    const p = projectMonth(ops.filter((o) => o.date >= '2026-12-01'), '2026-12', '2026-12-05', 10000000);
+    expect(p.status).toBe('nodata');
+    expect(p.projected).toBeNull();
+  });
+
+  it('nunca proyecta menos que lo ya registrado (gastos con fecha futura)', () => {
+    const scheduled = [op({ amount: 100, date: '2026-11-02' }), op({ amount: 900000, date: '2026-12-28' })];
+    expect(projectMonth(scheduled, '2026-12', '2026-12-05', 0).projected).toBe(900000);
+  });
+
+  it('proyecta una categoría usando la disponibilidad del total', () => {
+    const all = [op({ amount: 1000, date: '2026-11-10', categoryId: 'exp-otros' }), op({ amount: 500, date: '2026-12-02' })];
+    const cat = all.filter((o) => o.categoryId === 'exp-alimentos');
+    // la categoría no tuvo gastos en noviembre, pero el mes anterior sí tiene datos => resto 0
+    expect(projectMonth(cat, '2026-12', '2026-12-05', 0, all)).toMatchObject({ status: 'live', projected: 500 });
+    expect(projectMonth(cat, '2026-12', '2026-12-05', 0).status).toBe('nodata');
   });
 
   it('saldo de cierre', () => {

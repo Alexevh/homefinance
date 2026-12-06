@@ -16,7 +16,8 @@ import {
 } from 'recharts';
 import type { CategoryTotal, DailyComparisonRow, MonthlyTotalsRow } from '../domain/analytics';
 import { formatMonth, formatMonthShort } from '../domain/dates';
-import { formatMoney, formatPercent } from '../domain/money';
+import { currencySymbol } from '../domain/fx';
+import { formatMoney, formatPercent, getPrimaryCurrency } from '../domain/money';
 import type { Cents } from '../domain/types';
 
 /** Lee los tokens de color del tema actual (se actualiza con modo claro/oscuro). */
@@ -46,7 +47,7 @@ function useThemeColors() {
 }
 
 const compact = new Intl.NumberFormat('es-UY', { notation: 'compact', maximumFractionDigits: 1 });
-const axisMoney = (cents: number) => `$ ${compact.format(cents / 100)}`;
+const axisMoney = (cents: number) => `${currencySymbol(getPrimaryCurrency())} ${compact.format(cents / 100)}`;
 
 /* ---------------- Distribución por categoría ---------------- */
 
