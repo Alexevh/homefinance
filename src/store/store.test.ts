@@ -150,3 +150,15 @@ describe('compatibilidad: datos de la versión anterior', () => {
     expect(data.fixedExpenses).toHaveLength(0);
   });
 });
+
+describe('gastos a pagar (persistencia)', () => {
+  it('registra un gasto a pagar y lo marca como pagado', async () => {
+    const s = useFinanceStore.getState();
+    const bill = await s.saveOperation({ type: 'expense', description: 'Contribución', amount: 41000, categoryId: 'exp-impuestos', date: '2026-12-02', unpaid: true, dueDate: '2026-12-28' });
+    expect(bill).toMatchObject({ unpaid: true, dueDate: '2026-12-28' });
+    await s.markPaid(bill.id, '2026-12-20');
+    const saved = (await loadAll()).operations.find((o) => o.id === bill.id)!;
+    expect(saved.unpaid).toBeUndefined();
+    expect(saved).toMatchObject({ chargeDate: '2026-12-20', dueDate: '2026-12-28', date: '2026-12-02', amount: 41000 });
+  });
+});

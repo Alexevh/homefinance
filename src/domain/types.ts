@@ -34,6 +34,10 @@ export interface Operation {
   recurring?: boolean;
   /** Solo gastos fijos: día del mes límite para pagarlo; activa el recordatorio de pago. */
   reminderDay?: number;
+  /** Gasto registrado pero todavía no pagado (p. ej. una factura que llega antes del vencimiento). */
+  unpaid?: boolean;
+  /** Fecha de vencimiento de un gasto a pagar: mientras no se pague, se contabiliza en esta fecha. */
+  dueDate?: ISODate;
   notes?: string;
   /**
    * Solo si la operación se registró en una moneda distinta de la principal:

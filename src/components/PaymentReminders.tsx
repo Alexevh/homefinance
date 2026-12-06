@@ -1,8 +1,8 @@
-import { useMemo, type ComponentType, type SVGProps } from 'react';
+import { useMemo, useState, type ComponentType, type SVGProps } from 'react';
 import { paymentReminders, type PaymentReminder, type PendingFixed } from '../domain/analytics';
-import { formatShortDate, formatMonth } from '../domain/dates';
+import { formatShortDate, formatMonth, isValidISODate, todayISO } from '../domain/dates';
 import { formatMoney, formatMoneyIn } from '../domain/money';
-import type { Category, MonthKey } from '../domain/types';
+import type { Category, MonthKey, Operation } from '../domain/types';
 import { useFinanceStore } from '../store/useFinanceStore';
 import {
   IconAlertCircle,
@@ -27,6 +27,7 @@ import {
   IconUsers,
   IconWifi,
 } from './Icons';
+import { Modal } from './ui';
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -89,7 +90,7 @@ export function statusText(r: { daysLeft: number }): string {
   return `Vence en ${r.daysLeft} días`;
 }
 
-/** Pagos de gastos fijos con recordatorio que todavía no se registraron este mes. */
+/** Pagos pendientes: gastos fijos con recordatorio aún no pagados y gastos registrados "a pagar". */
 export function PaymentRemindersCard({ month, today }: { month: MonthKey; today: string }) {
   const operations = useFinanceStore((s) => s.operations);
   const categories = useFinanceStore((s) => s.categories);
@@ -99,11 +100,18 @@ export function PaymentRemindersCard({ month, today }: { month: MonthKey; today:
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const overdue = reminders.filter((r) => r.status === 'overdue').length;
   const soon = reminders.filter((r) => r.status === 'soon').length;
-  const total = reminders.reduce((s, r) => s + r.item.estimate, 0);
+  const total = reminders.reduce((s, r) => s + r.amount, 0);
+  const [paying, setPaying] = useState<Operation | null>(null);
 
   function pay(r: PaymentReminder) {
-    // Sin importe: el gasto es fijo pero el monto varía.
-    openQuickAdd(payPreset(r.item, r.item.last ? formatShortDate(r.item.last.chargeDate ?? r.item.last.date) : ''));
+    if (r.kind === 'bill' && r.op) {
+      // Gasto ya registrado: solo falta indicar cuándo se pagó.
+      setPaying(r.op);
+      return;
+    }
+    // Gasto fijo: se registra el pago (sin importe: el monto varía).
+    const item = r.item!;
+    openQuickAdd(payPreset(item, item.last ? formatShortDate(item.last.chargeDate ?? item.last.date) : ''));
   }
 
   return (
@@ -126,37 +134,83 @@ export function PaymentRemindersCard({ month, today }: { month: MonthKey; today:
           <span className="reminder-done-icon"><IconCheckCircle /></span>
           <div>
             <strong>Todo al día</strong>
-            <div className="small muted">Ya registraste todos los pagos con recordatorio de {formatMonth(month).toLowerCase()}.</div>
+            <div className="small muted">No tenés pagos pendientes en {formatMonth(month).toLowerCase()}.</div>
           </div>
         </div>
       ) : (
         <ul className="reminder-grid">
           {reminders.map((r) => {
-            const f = r.item.fixed;
-            const cat = catById.get(f.categoryId);
-            const Icon = iconFor(f.description, cat);
+            const cat = catById.get(r.categoryId);
+            const Icon = iconFor(r.description, cat);
             const color = cat?.color ?? '#5f6b7a';
             const st = STATUS[r.status];
-            const last = lastAmountText(r.item);
+            const last = r.item ? lastAmountText(r.item) : null;
+            const billAmount = r.op ? (r.op.currency && r.op.originalAmount != null ? formatMoneyIn(r.op.originalAmount, r.op.currency) : formatMoney(r.op.amount)) : null;
             return (
-              <li key={f.id} className={`reminder-item ${st.cls}`}>
+              <li key={r.key} className={`reminder-item ${st.cls}`}>
                 <span className="reminder-icon" style={{ color, background: `${color}1f` }} aria-hidden>
                   <Icon />
                 </span>
                 <div className="reminder-main">
-                  <div className="reminder-desc" title={f.description}>{f.description}</div>
+                  <div className="reminder-desc" title={r.description}>{r.description}</div>
                   <div className={`reminder-status ${st.cls}`}>
                     <st.Icon aria-hidden />
                     <span>{statusText(r)} · {formatShortDate(r.dueDate)}</span>
                   </div>
-                  <div className="small muted">{last ? `Último pago: ${last}` : 'Todavía sin pagos registrados'}</div>
+                  <div className="small muted">
+                    {r.kind === 'bill' ? `A pagar: ${billAmount}` : last ? `Último pago: ${last}` : 'Todavía sin pagos registrados'}
+                  </div>
                 </div>
-                <button className="btn btn-sm btn-primary" onClick={() => pay(r)}>Pagar</button>
+                <button className="btn btn-sm btn-primary" onClick={() => pay(r)}>{r.kind === 'bill' ? 'Pagué' : 'Pagar'}</button>
               </li>
             );
           })}
         </ul>
       )}
+      {paying && <MarkPaidDialog op={paying} onClose={() => setPaying(null)} />}
     </div>
+  );
+}
+
+/** Marca un gasto "a pagar" como pagado, indicando la fecha de pago. */
+export function MarkPaidDialog({ op, onClose }: { op: Operation; onClose: () => void }) {
+  const markPaid = useFinanceStore((s) => s.markPaid);
+  const toast = useFinanceStore((s) => s.toast);
+  const [date, setDate] = useState(todayISO());
+  const amount = op.currency && op.originalAmount != null ? formatMoneyIn(op.originalAmount, op.currency) : formatMoney(op.amount);
+  return (
+    <Modal
+      title="Marcar como pagado"
+      onClose={onClose}
+      width={420}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>Cancelar</button>
+          <button
+            className="btn btn-primary"
+            disabled={!isValidISODate(date)}
+            onClick={async () => {
+              await markPaid(op.id, date);
+              toast(`"${op.description}" marcado como pagado`);
+              onClose();
+            }}
+          >
+            Confirmar pago
+          </button>
+        </>
+      }
+    >
+      <div className="stack" style={{ gap: 12 }}>
+        <p>
+          <strong>{op.description}</strong> · {amount}
+          {op.dueDate && <span className="muted"> · vencía el {formatShortDate(op.dueDate)}</span>}
+        </p>
+        <div className="field" style={{ maxWidth: 220 }}>
+          <label htmlFor="paid-date">Fecha de pago</label>
+          <input id="paid-date" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+        </div>
+        <p className="small muted">El gasto pasa a contarse en la fecha de pago. Si el importe cambió, editalo desde Movimientos.</p>
+      </div>
+    </Modal>
   );
 }

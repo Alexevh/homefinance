@@ -27,6 +27,7 @@ Publicada en **https://alexevh.github.io/homefinance/** (se despliega automátic
 
 ## Reglas de cálculo
 
+- **Gastos a pagar**: al registrar un gasto se puede indicar "Todavía no lo pagué" con su fecha de vencimiento (p. ej. la contribución inmobiliaria, que llega antes de vencer). Aparece en "Pagos pendientes" hasta marcarlo como pagado; mientras tanto se contabiliza en el mes del vencimiento y, al pagarlo, en la fecha de pago.
 - **Recordatorios de pago**: un gasto fijo puede tener "Recordarme el pago" con un día límite del mes. El dashboard muestra el indicador "Por pagar" y la lista de pagos pendientes (fijos con recordatorio del mes anterior que aún no se registraron este mes), con íconos según la categoría o la descripción y el estado: vencido, por vencer (próximos 3 días) o más adelante. "Pagar" abre el formulario precargado sin importe y conserva el recordatorio para el mes siguiente.
 - **Cambios vs. mes anterior**: en el dashboard, diferencia de gasto por categoría (rojo: más, verde: menos), ordenada por impacto. Con el mes en curso compara el mismo período (primeros N días) o, a elección, el mes anterior completo.
 - **Fijos vs. variables**: dentro de la proyección, cuánto se lleva en gastos fijos (más los pendientes estimados) y en variables, comparado con el mes anterior. Un gasto cuenta como fijo si está marcado o si corresponde a un fijo del mes anterior.

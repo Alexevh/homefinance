@@ -10,7 +10,14 @@ import type { Budget, Category, Cents, FixedExpense, ISODate, MonthBalance, Mont
  * pagadas el mes siguiente), si no la fecha de la operación. Todos los cálculos mensuales usan esta fecha.
  */
 export function opDate(o: Operation): ISODate {
+  // Un gasto a pagar se contabiliza en su vencimiento hasta que se paga.
+  if (o.unpaid && o.dueDate) return o.dueDate;
   return o.chargeDate ?? o.date;
+}
+
+/** ¿Es un gasto registrado que todavía no se pagó? */
+export function isUnpaid(o: Operation): boolean {
+  return o.type === 'expense' && !!o.unpaid && !!o.dueDate;
 }
 
 export interface Totals {
@@ -578,12 +585,25 @@ export function fixedVariableSplit(ops: Operation[], fixed: FixedExpense[], mont
 
 export type ReminderStatus = 'overdue' | 'soon' | 'upcoming';
 
+/**
+ * Pago pendiente: un gasto fijo con día límite aún no pagado este mes ('fixed'),
+ * o un gasto registrado como "a pagar" con fecha de vencimiento ('bill').
+ */
 export interface PaymentReminder {
-  item: PendingFixed;
+  key: string;
+  kind: 'fixed' | 'bill';
+  description: string;
+  categoryId: string;
+  /** Importe en moneda principal: el real (gasto a pagar) o el estimado por el último pago (fijo). */
+  amount: Cents;
   dueDate: ISODate;
   /** Días hasta la fecha límite (negativo si ya venció). */
   daysLeft: number;
   status: ReminderStatus;
+  /** Solo 'fixed'. */
+  item?: PendingFixed;
+  /** Solo 'bill'. */
+  op?: Operation;
 }
 
 /** Días calendario entre dos fechas (b − a). */
@@ -607,18 +627,50 @@ export function reminderStatus(dueDate: ISODate, today: ISODate): { daysLeft: nu
   return { daysLeft, status: daysLeft < 0 ? 'overdue' : daysLeft <= REMINDER_SOON_DAYS ? 'soon' : 'upcoming' };
 }
 
-/** Pagos pendientes del mes: gastos fijos con día límite aún no pagados, ordenados por fecha límite. */
+/**
+ * Pagos pendientes del mes, ordenados por fecha límite:
+ * - gastos fijos activos con día límite que todavía no se pagaron este mes;
+ * - gastos "a pagar" que vencen este mes (y, en el mes en curso, también los vencidos de meses anteriores).
+ * Si un gasto a pagar corresponde a un gasto fijo, cuenta como su registro del mes (no se duplica).
+ */
 export function paymentReminders(ops: Operation[], fixed: FixedExpense[], month: MonthKey, today: ISODate): PaymentReminder[] {
-  return pendingFixed(ops, fixed, month)
+  const isCurrent = month === monthOf(today);
+  const fixedItems: PaymentReminder[] = pendingFixed(ops, fixed, month)
     .filter((p) => p.fixed.reminderDay)
     .map((item) => {
       const dueDate = dueDateIn(item.fixed, month)!;
-      return { item, dueDate, ...reminderStatus(dueDate, today) };
-    })
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.item.fixed.description.localeCompare(b.item.fixed.description, 'es'));
+      return {
+        key: `fixed:${item.fixed.id}`,
+        kind: 'fixed' as const,
+        description: item.fixed.description,
+        categoryId: item.fixed.categoryId,
+        amount: item.estimate,
+        dueDate,
+        item,
+        ...reminderStatus(dueDate, today),
+      };
+    });
+  const bills: PaymentReminder[] = ops
+    .filter((o) => isUnpaid(o) && (monthOf(o.dueDate!) === month || (isCurrent && o.dueDate! < `${month}-01`)))
+    .map((o) => ({
+      key: `bill:${o.id}`,
+      kind: 'bill' as const,
+      description: o.description,
+      categoryId: o.categoryId,
+      amount: o.amount,
+      dueDate: o.dueDate!,
+      op: o,
+      ...reminderStatus(o.dueDate!, today),
+    }));
+  return [...fixedItems, ...bills].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.description.localeCompare(b.description, 'es'));
 }
 
-/** ¿Hay algún gasto fijo activo con recordatorio de pago? */
-export function hasPaymentReminders(fixed: FixedExpense[]): boolean {
-  return fixed.some((f) => f.active && f.reminderDay);
+/** ¿Hay algo que recordar? Gastos fijos activos con día límite o gastos a pagar. */
+export function hasPaymentReminders(fixed: FixedExpense[], ops: Operation[] = []): boolean {
+  return fixed.some((f) => f.active && f.reminderDay) || ops.some(isUnpaid);
+}
+
+/** Total de gastos a pagar contabilizados en el mes (registrados pero aún no pagados). */
+export function unpaidInMonth(ops: Operation[], month: MonthKey): Cents {
+  return ops.filter((o) => isUnpaid(o) && monthOf(o.dueDate!) === month).reduce((s, o) => s + o.amount, 0);
 }

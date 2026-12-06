@@ -38,6 +38,8 @@ const operationSchema = z.object({
   chargeDate: isoDate.optional(),
   recurring: z.boolean().optional(),
   reminderDay: z.number().int().min(1).max(31).optional(),
+  unpaid: z.boolean().optional(),
+  dueDate: isoDate.optional(),
   notes: z.string().max(1000).optional(),
   currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   originalAmount: cents.optional(),

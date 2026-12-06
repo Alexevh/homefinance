@@ -14,6 +14,7 @@ interface Errors {
   categoryId?: string;
   date?: string;
   chargeDate?: string;
+  dueDate?: string;
 }
 
 /** Diálogo de alta/edición de operaciones. Se abre desde cualquier pantalla. */
@@ -64,6 +65,8 @@ function OperationForm() {
   const [showNotes, setShowNotes] = useState(!!editing?.notes);
   const [chargeDate, setChargeDate] = useState(editing?.chargeDate ?? '');
   const [showCharge, setShowCharge] = useState(!!editing?.chargeDate);
+  const [unpaid, setUnpaid] = useState(!!editing?.unpaid);
+  const [dueDate, setDueDate] = useState(editing?.dueDate ?? '');
   const [recurring, setRecurring] = useState(editing ? !!editing.recurring || !!editingFixed : preset?.recurring ?? false);
   const [recurringTouched, setRecurringTouched] = useState(!!editing || preset?.recurring != null);
   const initialReminder = editingFixed?.reminderDay ?? editing?.reminderDay ?? preset?.reminderDay;
@@ -123,6 +126,7 @@ function OperationForm() {
     if (!effectiveCategory) e.categoryId = 'Elegí una categoría.';
     if (!isValidISODate(date)) e.date = 'Fecha inválida.';
     if (showCharge && chargeDate && !isValidISODate(chargeDate)) e.chargeDate = 'Fecha inválida.';
+    if (type === 'expense' && unpaid && !isValidISODate(dueDate)) e.dueDate = 'Indicá la fecha de vencimiento.';
     return e;
   }
 
@@ -142,7 +146,9 @@ function OperationForm() {
         description,
         categoryId: effectiveCategory,
         date,
-        chargeDate: showCharge && chargeDate ? chargeDate : undefined,
+        chargeDate: showCharge && chargeDate && !(type === 'expense' && unpaid) ? chargeDate : undefined,
+        unpaid: type === 'expense' && unpaid,
+        dueDate: type === 'expense' && unpaid ? dueDate : undefined,
         recurring: type === 'expense' && recurring,
         reminderDay: type === 'expense' && recurring && remind ? reminderDay : undefined,
         notes,
@@ -383,8 +389,37 @@ function OperationForm() {
               )}
             </div>
           )}
+          {type === 'expense' && (
+            <div className="full">
+              <label className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start', cursor: 'pointer' }}>
+                <input type="checkbox" checked={unpaid} style={{ marginTop: 3 }} onChange={(e) => setUnpaid(e.target.checked)} />
+                <span>
+                  <span style={{ fontWeight: 500 }}>Todavía no lo pagué</span>
+                  <span className="small muted"> · aparece en “Pagos pendientes” hasta que lo marques como pagado</span>
+                </span>
+              </label>
+              {unpaid && (
+                <div className="row" style={{ paddingLeft: 24, marginTop: 6, flexWrap: 'nowrap', gap: 8 }}>
+                  <label htmlFor="op-due" className="small muted" style={{ whiteSpace: 'nowrap' }}>Vence el</label>
+                  <input
+                    id="op-due"
+                    type="date"
+                    lang="es-UY"
+                    className={`input${errors.dueDate ? ' invalid' : ''}`}
+                    style={{ maxWidth: 200 }}
+                    value={dueDate}
+                    onChange={(e) => {
+                      setDueDate(e.target.value);
+                      if (errors.dueDate) setErrors((er) => ({ ...er, dueDate: undefined }));
+                    }}
+                  />
+                  {errors.dueDate && <span className="field-error">{errors.dueDate}</span>}
+                </div>
+              )}
+            </div>
+          )}
           <div className="field full row" style={{ gap: 4 }}>
-            {!showCharge && (
+            {!showCharge && !unpaid && (
               <button type="button" className="btn btn-ghost btn-sm" style={{ paddingLeft: 0 }} onClick={() => setShowCharge(true)}>
                 + Se paga en otra fecha
               </button>

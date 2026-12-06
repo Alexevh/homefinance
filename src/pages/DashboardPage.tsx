@@ -14,6 +14,7 @@ import {
   fixedVariableSplit,
   hasPaymentReminders,
   paymentReminders,
+  unpaidInMonth,
   monthSummary,
   operationsInMonth,
   projectMonth,
@@ -51,7 +52,8 @@ export function DashboardPage() {
   const byCategory = useMemo(() => totalsByCategory(monthOps, categories, 'expense'), [monthOps, categories]);
   const split = useMemo(() => fixedVariableSplit(operations, fixedExpenses, month), [operations, fixedExpenses, month]);
   // Pagos pendientes: solo si hay recordatorios configurados y el mes no está cerrado.
-  const remindersConfigured = useMemo(() => hasPaymentReminders(fixedExpenses), [fixedExpenses]);
+  const unpaid = useMemo(() => unpaidInMonth(operations, month), [operations, month]);
+  const remindersConfigured = useMemo(() => hasPaymentReminders(fixedExpenses, operations), [fixedExpenses, operations]);
   const showReminders = remindersConfigured && month >= monthOf(today);
   const reminders = useMemo(() => paymentReminders(operations, fixedExpenses, month, today), [operations, fixedExpenses, month, today]);
   const projection = useMemo(
@@ -77,7 +79,7 @@ export function DashboardPage() {
       </div>
 
       <div className="stack">
-        <KpiRow summary={summary} reminders={reminders} remindersConfigured={remindersConfigured} />
+        <KpiRow summary={summary} reminders={reminders} remindersConfigured={remindersConfigured} unpaid={unpaid} />
 
         {showReminders && (
           <div id="pagos-pendientes" style={{ scrollMarginTop: 16 }}>
@@ -138,8 +140,10 @@ function KpiRow({
   summary,
   reminders,
   remindersConfigured,
+  unpaid,
 }: {
   summary: MonthSummary;
+  unpaid: number;
   reminders: PaymentReminder[];
   remindersConfigured: boolean;
 }) {
@@ -164,7 +168,7 @@ function KpiRow({
       <div className="card kpi-expense">
         <div className="kpi-label">Gastos del mes</div>
         <div className="kpi-value">{formatMoney(summary.expense)}</div>
-        <div className="kpi-sub">Acumulado del mes</div>
+        <div className="kpi-sub">{unpaid > 0 ? `Incluye ${formatMoney(unpaid)} a pagar` : 'Acumulado del mes'}</div>
       </div>
       <div className="card">
         <div className="kpi-label">Fondos consumidos</div>
@@ -181,7 +185,7 @@ function KpiRow({
 
 /** Indicador "Por pagar": total estimado de pagos pendientes con recordatorio, vencidos y el próximo. */
 function PendingPaymentsKpi({ reminders, configured }: { reminders: PaymentReminder[]; configured: boolean }) {
-  const total = reminders.reduce((s, r) => s + r.item.estimate, 0);
+  const total = reminders.reduce((s, r) => s + r.amount, 0);
   const overdue = reminders.filter((r) => r.status === 'overdue').length;
   const next = reminders.find((r) => r.status !== 'overdue');
   const goToList = () => document.getElementById('pagos-pendientes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -201,7 +205,7 @@ function PendingPaymentsKpi({ reminders, configured }: { reminders: PaymentRemin
         <>
           <div className="kpi-value muted">—</div>
           <div className="kpi-sub">
-            Configurá el día límite en <Link to="/fijos" onClick={(e) => e.stopPropagation()}>Gastos fijos</Link>
+            Configurá vencimientos en <Link to="/fijos" onClick={(e) => e.stopPropagation()}>Gastos fijos</Link> o al registrar un gasto
           </div>
         </>
       ) : reminders.length === 0 ? (
@@ -217,7 +221,7 @@ function PendingPaymentsKpi({ reminders, configured }: { reminders: PaymentRemin
           <div className="kpi-sub">
             {reminders.length} {reminders.length === 1 ? 'pago' : 'pagos'}
             {overdue > 0 && <span className="negative"> · {overdue} vencido{overdue > 1 ? 's' : ''}</span>}
-            {next && ` · próximo: ${next.item.fixed.description} el ${formatShortDate(next.dueDate)}`}
+            {next && ` · próximo: ${next.description} el ${formatShortDate(next.dueDate)}`}
           </div>
         </>
       )}

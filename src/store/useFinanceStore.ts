@@ -40,6 +40,9 @@ export interface OperationInput {
   recurring?: boolean;
   /** Día límite de pago (solo gastos fijos). */
   reminderDay?: number;
+  /** Gasto a pagar: registrado pero todavía no pagado, con su vencimiento. */
+  unpaid?: boolean;
+  dueDate?: ISODate;
   notes?: string;
   /** Si se registró en otra moneda: moneda, importe original y cotización. */
   fx?: { currency: string; originalAmount: Cents; rate: number };
@@ -101,6 +104,8 @@ interface FinanceState extends AppData {
   addOperations(inputs: OperationInput[]): Promise<number>;
   /** Asigna (o quita, con null) la fecha de pago a varias operaciones. */
   setChargeDate(ids: string[], chargeDate: ISODate | null): Promise<void>;
+  /** Marca un gasto a pagar como pagado en la fecha indicada (pasa a contabilizarse en esa fecha). */
+  markPaid(id: string, paidDate: ISODate): Promise<void>;
   saveCategory(input: CategoryInput): Promise<Category>;
   /** Archiva si tiene historial; elimina si nunca se usó. */
   deleteCategory(id: string): Promise<'archived' | 'deleted'>;
@@ -237,6 +242,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         ...(input.chargeDate && input.chargeDate !== input.date ? { chargeDate: input.chargeDate } : {}),
         ...(input.recurring && input.type === 'expense' ? { recurring: true } : {}),
         ...(input.recurring && input.type === 'expense' && input.reminderDay ? { reminderDay: input.reminderDay } : {}),
+        ...(input.unpaid && input.type === 'expense' && input.dueDate ? { unpaid: true, dueDate: input.dueDate } : {}),
         notes: input.notes?.trim() || undefined,
         ...(input.fx ? { currency: input.fx.currency, originalAmount: input.fx.originalAmount, rate: input.fx.rate } : {}),
         createdAt: existing?.createdAt ?? now,
@@ -271,6 +277,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         ...(input.chargeDate && input.chargeDate !== input.date ? { chargeDate: input.chargeDate } : {}),
         ...(input.recurring && input.type === 'expense' ? { recurring: true } : {}),
         ...(input.recurring && input.type === 'expense' && input.reminderDay ? { reminderDay: input.reminderDay } : {}),
+        ...(input.unpaid && input.type === 'expense' && input.dueDate ? { unpaid: true, dueDate: input.dueDate } : {}),
         notes: input.notes?.trim() || undefined,
         ...(input.fx ? { currency: input.fx.currency, originalAmount: input.fx.originalAmount, rate: input.fx.rate } : {}),
         createdAt: now,
@@ -286,6 +293,16 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
       set((s) => ({ operations: [...s.operations, ...ops], ...(nextSettings ? { settings: nextSettings } : {}) }));
       await syncFixed(ops, null);
       return ops.length;
+    },
+
+    async markPaid(id, paidDate) {
+      const o = get().operations.find((x) => x.id === id);
+      if (!o) return;
+      const { unpaid: _u, chargeDate: _c, ...rest } = o;
+      // Se conserva el vencimiento como dato; se contabiliza en la fecha de pago.
+      const paid: Operation = { ...rest, ...(paidDate !== o.date ? { chargeDate: paidDate } : {}), updatedAt: new Date().toISOString() };
+      await guarded(() => repo.putOperation(paid));
+      set((s) => ({ operations: s.operations.map((x) => (x.id === id ? paid : x)) }));
     },
 
     async setChargeDate(ids, chargeDate) {
