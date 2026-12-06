@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LineLegend, MonthlyTotalsChart } from '../components/charts';
+import { FxCard } from '../components/FxCard';
 import { OperationList } from '../components/OperationList';
 import { Empty } from '../components/ui';
 import { earliestMonth, filterOperations, monthlyTotals, operationsInMonth, sortByDateDesc, totals, totalsByCategory } from '../domain/analytics';
@@ -28,6 +29,8 @@ function presetRange(p: Preset, first: MonthKey | null): { from: string; to: str
 export function HistoryPage() {
   const operations = useFinanceStore((s) => s.operations);
   const categories = useFinanceStore((s) => s.categories);
+  const multiCurrency = useFinanceStore((s) => s.settings.multiCurrency);
+  const hasFx = useFinanceStore((s) => s.operations.some((o) => o.rate != null));
   const navigate = useNavigate();
   const first = useMemo(() => earliestMonth(operations), [operations]);
 
@@ -168,6 +171,8 @@ export function HistoryPage() {
             <CategoryRanking title="Ingresos por categoría" rows={incomeByCat} total={t.income} months={elapsedMonths} />
           )}
         </div>
+
+        {(multiCurrency || hasFx) && validRange && <FxCard from={range.from} to={range.to} />}
 
         <MonthComparison />
 

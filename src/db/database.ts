@@ -6,13 +6,14 @@ import Dexie, { type Table } from 'dexie';
 import type { AppData, Budget, Category, MonthBalance, Operation, Settings } from '../domain/types';
 import { DEFAULT_SETTINGS, normalizeSettings } from '../domain/types';
 import { ADDED_DEFAULTS, DEFAULTS_VERSION, defaultCategories } from '../domain/defaults';
+import { EMPTY_BACKUP_META, type BackupMeta } from '../domain/backup';
 
 interface SettingsRow extends Settings {
   key: 'settings';
 }
 
 /** Metadatos internos (no se exportan). */
-interface MetaRow {
+interface MetaRow extends Partial<BackupMeta> {
   key: 'meta';
   /** Versión de las categorías precargadas ya aplicada. */
   defaultsVersion: number;
@@ -77,7 +78,23 @@ async function applyNewDefaults() {
     .map((id) => defaults.find((c) => c.id === id)!)
     .filter((d) => !existing.some((c) => c.id === d.id || (c.type === d.type && c.name.trim().toLowerCase() === d.name.toLowerCase())));
   if (toAdd.length) await db.categories.bulkPut(toAdd);
-  await db.meta.put({ key: 'meta', defaultsVersion: DEFAULTS_VERSION });
+  await db.meta.put({ ...(meta ?? {}), key: 'meta', defaultsVersion: DEFAULTS_VERSION });
+}
+
+export async function getBackupMeta(): Promise<BackupMeta> {
+  const m = await db.meta.get('meta');
+  return {
+    lastBackupAt: m?.lastBackupAt ?? EMPTY_BACKUP_META.lastBackupAt,
+    pendingSince: m?.pendingSince ?? EMPTY_BACKUP_META.pendingSince,
+    snoozedUntil: m?.snoozedUntil ?? EMPTY_BACKUP_META.snoozedUntil,
+  };
+}
+
+export async function putBackupMeta(b: BackupMeta): Promise<void> {
+  await db.transaction('rw', db.meta, async () => {
+    const m = await db.meta.get('meta');
+    await db.meta.put({ defaultsVersion: DEFAULTS_VERSION, ...(m ?? {}), ...b, key: 'meta' });
+  });
 }
 
 export const repo = {

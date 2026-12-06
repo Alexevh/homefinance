@@ -54,6 +54,7 @@ const settingsSchema = z.object({
   multiCurrency: z.boolean().optional(),
   secondaryCurrency: z.string().refine((c) => CURRENCY_CODES.includes(c), 'Moneda no soportada').optional(),
   lastRate: z.number().positive().nullable().optional(),
+  backupReminderDays: z.number().int().min(0).max(365).optional(),
 });
 
 export const exportSchema = z.object({

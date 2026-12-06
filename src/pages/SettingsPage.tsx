@@ -2,12 +2,13 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { IconAlert, IconDownload, IconUpload } from '../components/Icons';
 import { ConfirmDialog, Modal } from '../components/ui';
-import { formatDate, todayISO } from '../domain/dates';
-import { buildExport, parseImport } from '../domain/importExport';
+import { formatDate } from '../domain/dates';
+import { parseImport } from '../domain/importExport';
+import { BackupStatus, downloadBackup } from '../components/Backup';
 import { ChangePrimaryDialog } from '../components/CurrencyDialogs';
 import { CURRENCIES, formatRate, parseRate, quotePair, rateToInput } from '../domain/fx';
 import type { AppData } from '../domain/types';
-import { selectAppData, useFinanceStore } from '../store/useFinanceStore';
+import { useFinanceStore } from '../store/useFinanceStore';
 
 export function SettingsPage() {
   const operations = useFinanceStore((s) => s.operations);
@@ -19,20 +20,6 @@ export function SettingsPage() {
   const [pending, setPending] = useState<{ data: AppData; warnings: string[]; fileName: string } | null>(null);
   const [importErrors, setImportErrors] = useState<string[] | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
-
-  function exportData() {
-    const payload = buildExport(selectAppData(useFinanceStore.getState()));
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `finanzas-hogar-${todayISO()}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast('Exportación descargada');
-  }
 
   async function onFile(file: File) {
     setImportErrors(null);
@@ -72,7 +59,7 @@ export function SettingsPage() {
             <span>{budgets.filter((b) => b.amount > 0).length} presupuestos</span>
           </div>
           <div className="row">
-            <button className="btn btn-primary" onClick={exportData}><IconDownload /> Exportar JSON</button>
+            <button className="btn btn-primary" onClick={() => void downloadBackup()}><IconDownload /> Exportar JSON</button>
             <button className="btn" onClick={() => fileRef.current?.click()}><IconUpload /> Importar JSON</button>
             <input
               ref={fileRef}
@@ -86,6 +73,7 @@ export function SettingsPage() {
               }}
             />
           </div>
+          <BackupStatus />
           {importErrors && (
             <div className="alert error" style={{ marginTop: 14 }}>
               <IconAlert width={18} height={18} style={{ flex: 'none' }} />

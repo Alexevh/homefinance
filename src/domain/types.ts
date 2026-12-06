@@ -60,6 +60,8 @@ export interface Settings {
   secondaryCurrency: string;
   /** Último tipo de cambio usado (se precarga en el formulario). */
   lastRate: number | null;
+  /** Días con cambios sin respaldar antes de recordar exportar una copia (0 = no recordar). */
+  backupReminderDays: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -68,6 +70,7 @@ export const DEFAULT_SETTINGS: Settings = {
   multiCurrency: true,
   secondaryCurrency: 'UYU',
   lastRate: null,
+  backupReminderDays: 14,
 };
 
 /** Completa ajustes guardados por versiones anteriores y corrige combinaciones inválidas. */
@@ -75,6 +78,7 @@ export function normalizeSettings(s: Partial<Settings> | undefined): Settings {
   const out: Settings = { ...DEFAULT_SETTINGS, ...(s ?? {}) };
   if (out.secondaryCurrency === out.currency) out.secondaryCurrency = out.currency === 'UYU' ? 'USD' : 'UYU';
   if (out.lastRate != null && !(out.lastRate > 0)) out.lastRate = null;
+  if (!Number.isInteger(out.backupReminderDays) || out.backupReminderDays < 0) out.backupReminderDays = DEFAULT_SETTINGS.backupReminderDays;
   return out;
 }
 

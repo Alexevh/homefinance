@@ -4,7 +4,8 @@
  * datos que no se hayan guardado.
  */
 import { create } from 'zustand';
-import { loadAll, repo, requestPersistentStorage } from '../db/database';
+import { getBackupMeta, loadAll, putBackupMeta, repo, requestPersistentStorage } from '../db/database';
+import { afterBackup, afterChange, EMPTY_BACKUP_META, snooze, type BackupMeta } from '../domain/backup';
 import { defaultCategories, newId } from '../domain/defaults';
 import { mergeData, type MergeStats } from '../domain/importExport';
 import { setMoneyFormat } from '../domain/money';
@@ -47,6 +48,8 @@ interface FinanceState extends AppData {
   error?: string;
   quickAdd: QuickAddState;
   toasts: Toast[];
+  /** Estado del respaldo (interno, no se exporta). */
+  backup: BackupMeta;
 
   init(): Promise<void>;
   saveOperation(input: OperationInput): Promise<Operation>;
@@ -63,6 +66,10 @@ interface FinanceState extends AppData {
   /** Reemplaza todos los datos por una versión transformada (p. ej. tras un cambio de moneda). */
   replaceData(next: AppData): Promise<void>;
   resetAll(): Promise<void>;
+  /** Registra que se exportó una copia. */
+  markBackedUp(): Promise<void>;
+  /** Pospone el recordatorio de respaldo un día. */
+  snoozeBackup(): Promise<void>;
 
   openQuickAdd(opts?: { editing?: Operation; preset?: Partial<OperationInput> }): void;
   closeQuickAdd(): void;
@@ -76,11 +83,26 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
   /** Ejecuta una escritura y muestra un error si falla. */
   async function guarded<T>(fn: () => Promise<T>): Promise<T> {
     try {
-      return await fn();
+      const result = await fn();
+      void noteChange();
+      return result;
     } catch (e) {
       console.error(e);
       get().toast('No se pudo guardar el cambio en el navegador.', 'error');
       throw e;
+    }
+  }
+
+  /** Registra el primer cambio posterior a la última copia (para el recordatorio de respaldo). */
+  async function noteChange() {
+    const current = get().backup;
+    const next = afterChange(current, new Date());
+    if (next === current) return;
+    set({ backup: next });
+    try {
+      await putBackupMeta(next);
+    } catch (e) {
+      console.error(e);
     }
   }
 
@@ -93,12 +115,14 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
     status: 'loading',
     quickAdd: { open: false },
     toasts: [],
+    backup: EMPTY_BACKUP_META,
 
     async init() {
       try {
         const data = await loadAll();
+        const backup = await getBackupMeta();
         setMoneyFormat(data.settings.locale, data.settings.currency);
-        set({ ...data, status: 'ready' });
+        set({ ...data, backup, status: 'ready' });
         void requestPersistentStorage();
       } catch (e) {
         console.error(e);
@@ -270,6 +294,18 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
       await guarded(() => repo.replaceAll(fresh));
       setMoneyFormat(fresh.settings.locale, fresh.settings.currency);
       set({ ...fresh });
+    },
+
+    async markBackedUp() {
+      const next = afterBackup(new Date());
+      set({ backup: next });
+      await putBackupMeta(next);
+    },
+
+    async snoozeBackup() {
+      const next = snooze(get().backup, new Date());
+      set({ backup: next });
+      await putBackupMeta(next);
     },
 
     openQuickAdd(opts) {
