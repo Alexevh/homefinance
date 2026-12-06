@@ -60,6 +60,15 @@ export const IconDownload = (p: P) => (
 export const IconUpload = (p: P) => (
   <svg {...base(p)}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></svg>
 );
+export const IconTrendUp = (p: P) => (
+  <svg {...base(p)}><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></svg>
+);
+export const IconTrendDown = (p: P) => (
+  <svg {...base(p)}><path d="M3 7l6 6 4-4 8 8" /><path d="M14 17h7v-7" /></svg>
+);
+export const IconTrendFlat = (p: P) => (
+  <svg {...base(p)}><path d="M3 12h16" /><path d="M15 8l4 4-4 4" /></svg>
+);
 export const IconRestore = (p: P) => (
   <svg {...base(p)}><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
 );

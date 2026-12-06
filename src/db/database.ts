@@ -3,7 +3,7 @@
  * Es la única parte de la app que conoce el almacenamiento.
  */
 import Dexie, { type Table } from 'dexie';
-import type { AppData, Budget, Category, MonthBalance, Operation, Settings } from '../domain/types';
+import type { AppData, Budget, Category, MonthBalance, Operation, SavingsAccount, SavingsSnapshot, Settings } from '../domain/types';
 import { DEFAULT_SETTINGS, normalizeSettings } from '../domain/types';
 import { ADDED_DEFAULTS, DEFAULTS_VERSION, defaultCategories } from '../domain/defaults';
 import { EMPTY_BACKUP_META, type BackupMeta } from '../domain/backup';
@@ -26,6 +26,8 @@ class FinanceDB extends Dexie {
   monthBalances!: Table<MonthBalance, string>;
   settings!: Table<SettingsRow, string>;
   meta!: Table<MetaRow, string>;
+  savingsAccounts!: Table<SavingsAccount, string>;
+  savingsSnapshots!: Table<SavingsSnapshot, string>;
 
   constructor() {
     super('homefinance');
@@ -37,6 +39,7 @@ class FinanceDB extends Dexie {
       settings: 'key',
     });
     this.version(2).stores({ meta: 'key' });
+    this.version(3).stores({ savingsAccounts: 'id', savingsSnapshots: 'id, accountId, month' });
   }
 }
 
@@ -44,7 +47,7 @@ export const db = new FinanceDB();
 
 /** Carga todo. En el primer uso siembra las categorías iniciales. */
 export async function loadAll(): Promise<AppData> {
-  return db.transaction('rw', [db.categories, db.operations, db.budgets, db.monthBalances, db.settings, db.meta], async () => {
+  return db.transaction('rw', [db.categories, db.operations, db.budgets, db.monthBalances, db.settings, db.meta, db.savingsAccounts, db.savingsSnapshots], async () => {
     let settingsRow = await db.settings.get('settings');
     if (!settingsRow) {
       settingsRow = { key: 'settings', ...DEFAULT_SETTINGS };
@@ -52,14 +55,16 @@ export async function loadAll(): Promise<AppData> {
       if ((await db.categories.count()) === 0) await db.categories.bulkPut(defaultCategories());
     }
     await applyNewDefaults();
-    const [categories, operations, budgets, monthBalances] = await Promise.all([
+    const [categories, operations, budgets, monthBalances, savingsAccounts, savingsSnapshots] = await Promise.all([
       db.categories.toArray(),
       db.operations.toArray(),
       db.budgets.toArray(),
       db.monthBalances.toArray(),
+      db.savingsAccounts.toArray(),
+      db.savingsSnapshots.toArray(),
     ]);
     const { key: _key, ...stored } = settingsRow;
-    return { categories, operations, budgets, monthBalances, settings: normalizeSettings(stored) };
+    return { categories, operations, budgets, monthBalances, savingsAccounts, savingsSnapshots, settings: normalizeSettings(stored) };
   });
 }
 
@@ -106,13 +111,26 @@ export const repo = {
   putBudgets: (bs: Budget[]) => db.budgets.bulkPut(bs),
   deleteBudgets: (ids: string[]) => db.budgets.bulkDelete(ids),
   putMonthBalance: (b: MonthBalance) => db.monthBalances.put(b),
+  putSavingsAccount: (a: SavingsAccount) => db.savingsAccounts.put(a),
+  deleteSavingsAccount: (id: string) => db.savingsAccounts.delete(id),
+  putSavingsSnapshots: (s: SavingsSnapshot[]) => db.savingsSnapshots.bulkPut(s),
+  deleteSavingsSnapshots: (ids: string[]) => db.savingsSnapshots.bulkDelete(ids),
   deleteMonthBalance: (month: string) => db.monthBalances.delete(month),
   putSettings: (s: Settings) => db.settings.put({ key: 'settings', ...s }),
 
   /** Reemplaza todo el contenido de forma atómica. */
   async replaceAll(data: AppData) {
-    await db.transaction('rw', [db.categories, db.operations, db.budgets, db.monthBalances, db.settings], async () => {
-      await Promise.all([db.categories.clear(), db.operations.clear(), db.budgets.clear(), db.monthBalances.clear()]);
+    await db.transaction('rw', [db.categories, db.operations, db.budgets, db.monthBalances, db.settings, db.savingsAccounts, db.savingsSnapshots], async () => {
+      await Promise.all([
+        db.categories.clear(),
+        db.operations.clear(),
+        db.budgets.clear(),
+        db.monthBalances.clear(),
+        db.savingsAccounts.clear(),
+        db.savingsSnapshots.clear(),
+      ]);
+      await db.savingsAccounts.bulkPut(data.savingsAccounts);
+      await db.savingsSnapshots.bulkPut(data.savingsSnapshots);
       await db.categories.bulkPut(data.categories);
       await db.operations.bulkPut(data.operations);
       await db.budgets.bulkPut(data.budgets);

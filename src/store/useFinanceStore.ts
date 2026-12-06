@@ -9,7 +9,20 @@ import { afterBackup, afterChange, EMPTY_BACKUP_META, snooze, type BackupMeta } 
 import { defaultCategories, newId } from '../domain/defaults';
 import { mergeData, type MergeStats } from '../domain/importExport';
 import { setMoneyFormat } from '../domain/money';
-import type { AppData, Budget, Category, Cents, ISODate, MonthKey, Operation, OperationType, Settings } from '../domain/types';
+import { snapshotId } from '../domain/savings';
+import type {
+  AppData,
+  Budget,
+  Category,
+  Cents,
+  ISODate,
+  MonthKey,
+  Operation,
+  OperationType,
+  SavingsAccount,
+  SavingsSnapshot,
+  Settings,
+} from '../domain/types';
 import { DEFAULT_SETTINGS } from '../domain/types';
 
 export interface OperationInput {
@@ -29,6 +42,15 @@ export interface CategoryInput {
   name: string;
   color: string;
   type: OperationType;
+}
+
+export interface SavingsAccountInput {
+  id?: string;
+  bank: string;
+  name?: string;
+  currency: string;
+  /** Saldo inicial (solo al crear): se registra en el mes indicado. */
+  initial?: { month: MonthKey; amount: Cents };
 }
 
 export interface QuickAddState {
@@ -63,6 +85,11 @@ interface FinanceState extends AppData {
   setMonthBudgets(month: MonthKey, entries: { categoryId: string; amount: Cents }[]): Promise<void>;
   clearMonthBudgets(month: MonthKey): Promise<void>;
   setOpeningBalance(month: MonthKey, amount: Cents): Promise<void>;
+  saveSavingsAccount(input: SavingsAccountInput): Promise<SavingsAccount>;
+  /** Archiva la cuenta si tiene saldos registrados (conserva el historial); si no, la elimina. */
+  deleteSavingsAccount(id: string): Promise<'archived' | 'deleted'>;
+  /** Registra los saldos de un mes. `amount: null` borra el registro de ese mes. */
+  setSavingsSnapshots(month: MonthKey, entries: { accountId: string; amount: Cents | null }[]): Promise<void>;
   updateSettings(s: Partial<Settings>): Promise<void>;
   importData(incoming: AppData, mode: 'replace' | 'merge'): Promise<MergeStats | null>;
   /** Reemplaza todos los datos por una versión transformada (p. ej. tras un cambio de moneda). */
@@ -113,6 +140,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
     operations: [],
     budgets: [],
     monthBalances: [],
+    savingsAccounts: [],
+    savingsSnapshots: [],
     settings: DEFAULT_SETTINGS,
     status: 'loading',
     quickAdd: { open: false },
@@ -274,6 +303,59 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
       set((s) => ({ monthBalances: [...s.monthBalances.filter((b) => b.month !== month), row] }));
     },
 
+    async saveSavingsAccount(input) {
+      const existing = input.id ? get().savingsAccounts.find((a) => a.id === input.id) : undefined;
+      const account: SavingsAccount = {
+        id: existing?.id ?? newId(),
+        bank: input.bank.trim(),
+        name: input.name?.trim() || undefined,
+        // La moneda no cambia si ya hay saldos registrados (mezclaría historiales).
+        currency: existing && get().savingsSnapshots.some((s) => s.accountId === existing.id) ? existing.currency : input.currency,
+        archived: existing?.archived ?? false,
+        createdAt: existing?.createdAt ?? new Date().toISOString(),
+      };
+      const initial: SavingsSnapshot | null =
+        !existing && input.initial
+          ? { id: snapshotId(input.initial.month, account.id), accountId: account.id, month: input.initial.month, amount: input.initial.amount }
+          : null;
+      await guarded(async () => {
+        await repo.putSavingsAccount(account);
+        if (initial) await repo.putSavingsSnapshots([initial]);
+      });
+      set((s) => ({
+        savingsAccounts: existing ? s.savingsAccounts.map((a) => (a.id === account.id ? account : a)) : [...s.savingsAccounts, account],
+        savingsSnapshots: initial ? [...s.savingsSnapshots, initial] : s.savingsSnapshots,
+      }));
+      return account;
+    },
+
+    async deleteSavingsAccount(id) {
+      const account = get().savingsAccounts.find((a) => a.id === id);
+      if (!account) return 'deleted';
+      if (get().savingsSnapshots.some((s) => s.accountId === id)) {
+        const archived = { ...account, archived: true };
+        await guarded(() => repo.putSavingsAccount(archived));
+        set((s) => ({ savingsAccounts: s.savingsAccounts.map((a) => (a.id === id ? archived : a)) }));
+        return 'archived';
+      }
+      await guarded(() => repo.deleteSavingsAccount(id));
+      set((s) => ({ savingsAccounts: s.savingsAccounts.filter((a) => a.id !== id) }));
+      return 'deleted';
+    },
+
+    async setSavingsSnapshots(month, entries) {
+      const puts: SavingsSnapshot[] = entries
+        .filter((e) => e.amount != null)
+        .map((e) => ({ id: snapshotId(month, e.accountId), accountId: e.accountId, month, amount: e.amount! }));
+      const dels = entries.filter((e) => e.amount == null).map((e) => snapshotId(month, e.accountId));
+      await guarded(async () => {
+        if (puts.length) await repo.putSavingsSnapshots(puts);
+        if (dels.length) await repo.deleteSavingsSnapshots(dels);
+      });
+      const touched = new Set([...puts.map((p) => p.id), ...dels]);
+      set((s) => ({ savingsSnapshots: [...s.savingsSnapshots.filter((x) => !touched.has(x.id)), ...puts] }));
+    },
+
     async updateSettings(partial) {
       const settings = { ...get().settings, ...partial };
       await guarded(() => repo.putSettings(settings));
@@ -288,6 +370,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         operations: s.operations,
         budgets: s.budgets,
         monthBalances: s.monthBalances,
+        savingsAccounts: s.savingsAccounts,
+        savingsSnapshots: s.savingsSnapshots,
         settings: s.settings,
       };
       let next: AppData;
@@ -317,6 +401,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         operations: [],
         budgets: [],
         monthBalances: [],
+        savingsAccounts: [],
+        savingsSnapshots: [],
         settings: DEFAULT_SETTINGS,
       };
       await guarded(() => repo.replaceAll(fresh));
@@ -360,6 +446,8 @@ export function selectAppData(s: FinanceState): AppData {
     operations: s.operations,
     budgets: s.budgets,
     monthBalances: s.monthBalances,
+    savingsAccounts: s.savingsAccounts,
+    savingsSnapshots: s.savingsSnapshots,
     settings: s.settings,
   };
 }

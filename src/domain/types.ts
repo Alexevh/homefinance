@@ -82,10 +82,32 @@ export function normalizeSettings(s: Partial<Settings> | undefined): Settings {
   return out;
 }
 
+/** Cuenta de ahorro (banco, moneda). Sus saldos se registran mes a mes. */
+export interface SavingsAccount {
+  id: string;
+  bank: string;
+  /** Nombre opcional para distinguir cuentas del mismo banco (p. ej. "Caja de ahorro"). */
+  name?: string;
+  currency: string;
+  /** Eliminada por el usuario: se oculta pero se conserva su historial. */
+  archived: boolean;
+  createdAt: string;
+}
+
+/** Saldo de una cuenta de ahorro en un mes (en la moneda de la cuenta). */
+export interface SavingsSnapshot {
+  id: string; // `${month}:${accountId}`
+  accountId: string;
+  month: MonthKey;
+  amount: Cents;
+}
+
 export interface AppData {
   categories: Category[];
   operations: Operation[];
   budgets: Budget[];
   monthBalances: MonthBalance[];
+  savingsAccounts: SavingsAccount[];
+  savingsSnapshots: SavingsSnapshot[];
   settings: Settings;
 }

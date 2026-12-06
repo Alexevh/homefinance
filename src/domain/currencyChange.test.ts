@@ -9,6 +9,8 @@ const base = (ops: Operation[], settings: Partial<AppData['settings']> = {}): Ap
   operations: ops,
   budgets: [{ id: '2026-12:exp-alimentos', month: '2026-12', categoryId: 'exp-alimentos', amount: 400000 }],
   monthBalances: [{ month: '2026-12', openingBalance: -80000 }],
+  savingsAccounts: [],
+  savingsSnapshots: [],
   settings: { ...DEFAULT_SETTINGS, ...settings },
 });
 const op = (id: string, p: Partial<Operation>): Operation => ({

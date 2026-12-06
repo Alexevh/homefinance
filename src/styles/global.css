@@ -518,3 +518,19 @@ table.table.small { font-size: 0.8rem; }
   }
   .fab svg { width: 26px; height: 26px; }
 }
+
+/* ---------- Ahorros ---------- */
+.savings-list { list-style: none; margin: 0; padding: 0; }
+.savings-row { display: grid; grid-template-columns: 1fr auto 32px 32px; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.savings-row:last-child { border-bottom: none; }
+.savings-main { min-width: 0; }
+.savings-bank { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.savings-amount { text-align: right; white-space: nowrap; }
+.savings-amount .amount { font-weight: 600; }
+.savings-total { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--border); margin-top: 6px; padding-top: 12px; }
+.trend { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; }
+.trend svg { width: 20px; height: 20px; stroke-width: 2.4; }
+.trend-up { color: var(--income); background: var(--income-soft); }
+.trend-down { color: var(--expense); background: var(--expense-soft); }
+.trend-flat { color: var(--text-3); background: var(--surface-2); }
+.trend-none { background: transparent; }

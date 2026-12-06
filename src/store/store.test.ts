@@ -53,6 +53,29 @@ describe('persistencia (IndexedDB)', () => {
     const cats = (await loadAll()).categories;
     expect(cats.filter((c) => c.name.toLowerCase() === 'impuestos')).toHaveLength(1);
   });
+});
 
-  afterAll(() => db.close());
+afterAll(() => db.close());
+
+describe('ahorros (persistencia)', () => {
+  it('guarda cuentas y saldos mensuales, y archiva cuentas con historial', async () => {
+    const s = useFinanceStore.getState();
+    const acc = await s.saveSavingsAccount({ bank: 'BROU', currency: 'USD', initial: { month: '2026-11', amount: 100000 } });
+    await s.setSavingsSnapshots('2026-12', [{ accountId: acc.id, amount: 150000 }]);
+    let reloaded = await loadAll();
+    expect(reloaded.savingsAccounts.map((a) => a.bank)).toEqual(['BROU']);
+    expect(reloaded.savingsSnapshots.map((x) => [x.month, x.amount]).sort()).toEqual([['2026-11', 100000], ['2026-12', 150000]]);
+
+    // borrar el registro de un mes
+    await s.setSavingsSnapshots('2026-12', [{ accountId: acc.id, amount: null }]);
+    reloaded = await loadAll();
+    expect(reloaded.savingsSnapshots).toHaveLength(1);
+
+    expect(await s.deleteSavingsAccount(acc.id)).toBe('archived');
+    const empty = await s.saveSavingsAccount({ bank: 'Itaú', currency: 'UYU' });
+    expect(await s.deleteSavingsAccount(empty.id)).toBe('deleted');
+    reloaded = await loadAll();
+    expect(reloaded.savingsAccounts).toHaveLength(1);
+    expect(reloaded.savingsAccounts[0].archived).toBe(true);
+  });
 });

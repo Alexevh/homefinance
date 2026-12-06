@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CategoryDonut, DailyComparisonChart, LineLegend } from '../components/charts';
 import { IconAlert, IconPlus } from '../components/Icons';
 import { OperationList } from '../components/OperationList';
+import { SavingsCard } from '../components/SavingsCard';
 import { AmountInput, Empty, Modal, MonthPicker } from '../components/ui';
 import {
   budgetStatus,
@@ -90,6 +91,11 @@ export function DashboardPage() {
           <IncomeCard summary={summary} month={month} />
         </div>
 
+        <div className="grid grid-2">
+          <SavingsCard month={month} />
+          <BudgetAlerts month={month} budgets={budgets} byCategory={byCategory} />
+        </div>
+
         <div className="grid grid-3-2">
           <div className="card">
             <div className="card-header">
@@ -113,15 +119,12 @@ export function DashboardPage() {
           <ProjectionCard projection={projection} funds={summary.funds} />
         </div>
 
-        <div className="grid grid-2">
-          <div className="card">
-            <div className="card-header">
-              <h2>Movimientos recientes</h2>
-              <Link to={`/movimientos?mes=${month}`} className="small">Ver todos</Link>
-            </div>
-            {recent.length === 0 ? <Empty>Sin movimientos este mes.</Empty> : <OperationList operations={recent} />}
+        <div className="card">
+          <div className="card-header">
+            <h2>Movimientos recientes</h2>
+            <Link to={`/movimientos?mes=${month}`} className="small">Ver todos</Link>
           </div>
-          <BudgetAlerts month={month} budgets={budgets} byCategory={byCategory} />
+          {recent.length === 0 ? <Empty>Sin movimientos este mes.</Empty> : <OperationList operations={recent} />}
         </div>
       </div>
     </>

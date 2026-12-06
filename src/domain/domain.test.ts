@@ -230,6 +230,8 @@ describe('importación / exportación', () => {
     operations: [op({ amount: 1000, date: '2026-12-01' })],
     budgets: [{ id: '2026-12:exp-alimentos', month: '2026-12', categoryId: 'exp-alimentos', amount: 2500000 }],
     monthBalances: [{ month: '2026-12', openingBalance: 100 }],
+    savingsAccounts: [{ id: 'acc1', bank: 'BROU', currency: 'USD', archived: false, createdAt: '2026-01-01T00:00:00Z' }],
+    savingsSnapshots: [{ id: '2026-12:acc1', accountId: 'acc1', month: '2026-12', amount: 500000 }],
     settings: DEFAULT_SETTINGS,
   };
 

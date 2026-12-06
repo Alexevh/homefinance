@@ -48,6 +48,22 @@ const budgetSchema = z.object({
 
 const monthBalanceSchema = z.object({ month, openingBalance: z.number().int() });
 
+const savingsAccountSchema = z.object({
+  id: z.string().min(1),
+  bank: z.string().min(1).max(60),
+  name: z.string().max(60).optional(),
+  currency: z.string().refine((c) => CURRENCY_CODES.includes(c), 'Moneda no soportada'),
+  archived: z.boolean().default(false),
+  createdAt: z.string().default(() => new Date().toISOString()),
+});
+
+const savingsSnapshotSchema = z.object({
+  id: z.string().min(1),
+  accountId: z.string().min(1),
+  month,
+  amount: cents,
+});
+
 const settingsSchema = z.object({
   currency: z.string().refine((c) => CURRENCY_CODES.includes(c), 'Moneda no soportada'),
   locale: z.string().min(2),
@@ -66,6 +82,8 @@ export const exportSchema = z.object({
     operations: z.array(operationSchema),
     budgets: z.array(budgetSchema).default([]),
     monthBalances: z.array(monthBalanceSchema).default([]),
+    savingsAccounts: z.array(savingsAccountSchema).default([]),
+    savingsSnapshots: z.array(savingsSnapshotSchema).default([]),
     settings: settingsSchema.default(DEFAULT_SETTINGS),
   }),
 });
@@ -109,6 +127,12 @@ export function parseImport(text: string): ParseResult {
   const mismatched = data.operations.filter((o) => catById.get(o.categoryId) && catById.get(o.categoryId)!.type !== o.type);
   if (mismatched.length) warnings.push(`${mismatched.length} operaciones tienen una categoría de otro tipo.`);
   const orphanBudgets = data.budgets.filter((b) => !catIds.has(b.categoryId));
+  const accountIds = new Set(data.savingsAccounts.map((a) => a.id));
+  const orphanSnaps = data.savingsSnapshots.filter((s) => !accountIds.has(s.accountId));
+  if (orphanSnaps.length) {
+    warnings.push(`Se descartarán ${orphanSnaps.length} saldos de ahorro de cuentas inexistentes.`);
+    data.savingsSnapshots = data.savingsSnapshots.filter((s) => accountIds.has(s.accountId));
+  }
   if (orphanBudgets.length) {
     warnings.push(`Se descartarán ${orphanBudgets.length} presupuestos de categorías inexistentes.`);
     data.budgets = data.budgets.filter((b) => catIds.has(b.categoryId));
@@ -160,6 +184,8 @@ export function mergeData(current: AppData, incoming: AppData): { data: AppData;
       operations: [...current.operations, ...newOps],
       budgets: [...current.budgets, ...newBudgets],
       monthBalances: [...current.monthBalances, ...newBalances],
+      savingsAccounts: [...current.savingsAccounts, ...incoming.savingsAccounts.filter((a) => !current.savingsAccounts.some((c) => c.id === a.id))],
+      savingsSnapshots: [...current.savingsSnapshots, ...incoming.savingsSnapshots.filter((s) => !current.savingsSnapshots.some((c) => c.id === s.id))],
       settings: current.settings,
     },
     stats: {
