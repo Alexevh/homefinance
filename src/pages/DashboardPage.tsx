@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CategoryDeltaCard } from '../components/CategoryDeltaCard';
 import { CategoryDonut } from '../components/charts';
-import { IconAlert, IconPlus } from '../components/Icons';
+import { IconAlert, IconBell, IconCheckCircle, IconPlus } from '../components/Icons';
 import { OperationList } from '../components/OperationList';
+import { PaymentRemindersCard } from '../components/PaymentReminders';
 import { SavingsCard } from '../components/SavingsCard';
 import { AmountInput, Empty, Modal, MonthPicker } from '../components/ui';
 import {
@@ -11,6 +12,8 @@ import {
   budgetsForMonth,
   closingBalance,
   fixedVariableSplit,
+  hasPaymentReminders,
+  paymentReminders,
   monthSummary,
   operationsInMonth,
   projectMonth,
@@ -18,9 +21,10 @@ import {
   totalsByCategory,
   type MonthSummary,
   type FixedVariableSplit,
+  type PaymentReminder,
   type Projection,
 } from '../domain/analytics';
-import { addMonths, currentMonth, formatMonth, isValidMonth, monthOf, todayISO } from '../domain/dates';
+import { addMonths, currentMonth, formatMonth, formatShortDate, isValidMonth, monthOf, todayISO } from '../domain/dates';
 import { formatMoney, formatMoneyIn, formatPercent, getPrimaryCurrency } from '../domain/money';
 import type { Cents, MonthKey, Operation } from '../domain/types';
 import { useFinanceStore } from '../store/useFinanceStore';
@@ -43,9 +47,12 @@ export function DashboardPage() {
   const monthOps = useMemo(() => operationsInMonth(operations, month), [operations, month]);
   const byCategory = useMemo(() => totalsByCategory(monthOps, categories, 'expense'), [monthOps, categories]);
   const split = useMemo(() => fixedVariableSplit(operations, month), [operations, month]);
+  // Pagos pendientes: solo si hay recordatorios configurados y el mes no está cerrado.
+  const remindersConfigured = useMemo(() => hasPaymentReminders(operations), [operations]);
+  const showReminders = remindersConfigured && month >= monthOf(today);
+  const reminders = useMemo(() => paymentReminders(operations, month, today), [operations, month, today]);
   const projection = useMemo(() => projectMonth(operations, month, today, summary.funds), [operations, month, today, summary.funds]);
   const recent = useMemo(() => sortByDateDesc(monthOps).slice(0, 8), [monthOps]);
-  const prevMonth = addMonths(month, -1);
   const isCurrent = month === monthOf(today);
 
   return (
@@ -64,7 +71,13 @@ export function DashboardPage() {
       </div>
 
       <div className="stack">
-        <KpiRow summary={summary} prevMonth={prevMonth} />
+        <KpiRow summary={summary} reminders={reminders} remindersConfigured={remindersConfigured} />
+
+        {showReminders && (
+          <div id="pagos-pendientes" style={{ scrollMarginTop: 16 }}>
+            <PaymentRemindersCard month={month} today={today} />
+          </div>
+        )}
 
         <div className="grid grid-3-2">
           <div className="card">
@@ -115,10 +128,17 @@ export function DashboardPage() {
   );
 }
 
-function KpiRow({ summary, prevMonth }: { summary: MonthSummary; prevMonth: MonthKey }) {
+function KpiRow({
+  summary,
+  reminders,
+  remindersConfigured,
+}: {
+  summary: MonthSummary;
+  reminders: PaymentReminder[];
+  remindersConfigured: boolean;
+}) {
   const ratio = summary.consumedRatio;
   const meterClass = !Number.isFinite(ratio) ? '' : ratio >= 1 ? 'over' : ratio >= 0.8 ? 'warning' : '';
-  const diff = summary.expenseDiff;
   return (
     <div className="grid grid-kpi">
       <div className="card">
@@ -148,17 +168,51 @@ function KpiRow({ summary, prevMonth }: { summary: MonthSummary; prevMonth: Mont
         </div>
         {!Number.isFinite(ratio) && <div className="kpi-sub">Registrá ingresos para calcularlo</div>}
       </div>
-      <div className="card">
-        <div className="kpi-label">vs. {formatMonth(prevMonth).toLowerCase()}</div>
-        <div className={`kpi-value ${diff > 0 ? 'negative' : diff < 0 ? 'positive' : ''}`}>
-          {diff > 0 ? '+' : diff < 0 ? '−' : ''}
-          {formatMoney(Math.abs(diff))}
-        </div>
-        <div className="kpi-sub">
-          {Number.isFinite(summary.expenseDiffRatio) ? `${diff > 0 ? '+' : ''}${formatPercent(summary.expenseDiffRatio)} en gastos` : 'Sin gastos el mes anterior'}
-          {summary.isPartial ? ` · primeros ${summary.comparedDays} días` : ''}
-        </div>
+      <PendingPaymentsKpi reminders={reminders} configured={remindersConfigured} />
+    </div>
+  );
+}
+
+/** Indicador "Por pagar": total estimado de pagos pendientes con recordatorio, vencidos y el próximo. */
+function PendingPaymentsKpi({ reminders, configured }: { reminders: PaymentReminder[]; configured: boolean }) {
+  const total = reminders.reduce((s, r) => s + r.op.amount, 0);
+  const overdue = reminders.filter((r) => r.status === 'overdue').length;
+  const next = reminders.find((r) => r.status !== 'overdue');
+  const goToList = () => document.getElementById('pagos-pendientes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  return (
+    <div
+      className={`card kpi-pay${configured && reminders.length ? ' clickable' : ''}`}
+      onClick={configured && reminders.length ? goToList : undefined}
+      role={configured && reminders.length ? 'button' : undefined}
+      tabIndex={configured && reminders.length ? 0 : undefined}
+      onKeyDown={(e) => e.key === 'Enter' && goToList()}
+      title={configured && reminders.length ? 'Ver pagos pendientes' : undefined}
+    >
+      <div className="kpi-label row" style={{ gap: 6 }}>
+        <IconBell width={15} height={15} /> Por pagar
       </div>
+      {!configured ? (
+        <>
+          <div className="kpi-value muted">—</div>
+          <div className="kpi-sub">Activá “Recordarme el pago” en tus gastos fijos</div>
+        </>
+      ) : reminders.length === 0 ? (
+        <>
+          <div className="kpi-value positive row" style={{ gap: 6 }}>
+            <IconCheckCircle width={22} height={22} /> Al día
+          </div>
+          <div className="kpi-sub">No hay pagos pendientes este mes</div>
+        </>
+      ) : (
+        <>
+          <div className={`kpi-value ${overdue ? 'negative' : ''}`}>≈ {formatMoney(total)}</div>
+          <div className="kpi-sub">
+            {reminders.length} {reminders.length === 1 ? 'pago' : 'pagos'}
+            {overdue > 0 && <span className="negative"> · {overdue} vencido{overdue > 1 ? 's' : ''}</span>}
+            {next && ` · próximo: ${next.op.description} el ${formatShortDate(next.dueDate)}`}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -262,7 +316,7 @@ function ProjectionBody({ p, projected, funds, prevName }: { p: Projection; proj
     const last = o.currency && o.originalAmount != null ? formatMoneyIn(o.originalAmount, o.currency) : formatMoney(o.amount);
     openQuickAdd({
       // El importe queda vacío: el gasto es fijo, pero el monto puede variar de un mes a otro.
-      preset: { type: 'expense', description: o.description, categoryId: o.categoryId, recurring: true, date: todayISO() },
+      preset: { type: 'expense', description: o.description, categoryId: o.categoryId, recurring: true, reminderDay: o.reminderDay, date: todayISO() },
       presetCurrency: o.currency,
       hint: `En ${prevName} fueron ${last}.`,
     });

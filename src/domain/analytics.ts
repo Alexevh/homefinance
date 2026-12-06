@@ -521,3 +521,51 @@ export function fixedVariableSplit(ops: Operation[], month: MonthKey): FixedVari
   const pendingFixed = pendingRecurring(ops, month).reduce((s, o) => s + o.amount, 0);
   return { fixed, pendingFixed, variable, previousFixed, previousVariable, hasFixed: fixed > 0 || previousFixed > 0 };
 }
+
+/* ------------------------------------------------------------------ */
+/* Recordatorios de pago                                              */
+/* ------------------------------------------------------------------ */
+
+export type ReminderStatus = 'overdue' | 'soon' | 'upcoming';
+
+export interface PaymentReminder {
+  /** Gasto fijo del mes anterior que sirve de referencia (descripción, categoría, importe estimado). */
+  op: Operation;
+  dueDate: ISODate;
+  /** Días hasta la fecha límite (negativo si ya venció). */
+  daysLeft: number;
+  status: ReminderStatus;
+}
+
+/** Días calendario entre dos fechas (b − a). */
+export function daysUntil(from: ISODate, to: ISODate): number {
+  const [y1, m1, d1] = from.split('-').map(Number);
+  const [y2, m2, d2] = to.split('-').map(Number);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
+}
+
+/** Días de anticipación con los que un pago pasa a "por vencer". */
+export const REMINDER_SOON_DAYS = 3;
+
+/**
+ * Pagos pendientes del mes: gastos fijos con recordatorio del mes anterior que todavía no tienen
+ * su equivalente registrado en `month`, con su fecha límite en este mes. Ordenados por fecha límite.
+ */
+export function paymentReminders(ops: Operation[], month: MonthKey, today: ISODate): PaymentReminder[] {
+  const dim = daysInMonth(month);
+  return pendingRecurring(ops, month)
+    .filter((o) => o.reminderDay)
+    .map((op) => {
+      const day = Math.min(op.reminderDay!, dim);
+      const dueDate = `${month}-${String(day).padStart(2, '0')}`;
+      const daysLeft = daysUntil(today, dueDate);
+      const status: ReminderStatus = daysLeft < 0 ? 'overdue' : daysLeft <= REMINDER_SOON_DAYS ? 'soon' : 'upcoming';
+      return { op, dueDate, daysLeft, status };
+    })
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.op.description.localeCompare(b.op.description, 'es'));
+}
+
+/** ¿Hay algún gasto con recordatorio de pago configurado? */
+export function hasPaymentReminders(ops: Operation[]): boolean {
+  return ops.some((o) => o.type === 'expense' && o.recurring && o.reminderDay);
+}

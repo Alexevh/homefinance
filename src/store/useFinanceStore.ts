@@ -36,6 +36,8 @@ export interface OperationInput {
   chargeDate?: ISODate;
   /** Gasto fijo mensual. */
   recurring?: boolean;
+  /** Día límite de pago (solo gastos fijos). */
+  reminderDay?: number;
   notes?: string;
   /** Si se registró en otra moneda: moneda, importe original y cotización. */
   fx?: { currency: string; originalAmount: Cents; rate: number };
@@ -183,6 +185,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         date: input.date,
         ...(input.chargeDate && input.chargeDate !== input.date ? { chargeDate: input.chargeDate } : {}),
         ...(input.recurring && input.type === 'expense' ? { recurring: true } : {}),
+        ...(input.recurring && input.type === 'expense' && input.reminderDay ? { reminderDay: input.reminderDay } : {}),
         notes: input.notes?.trim() || undefined,
         ...(input.fx ? { currency: input.fx.currency, originalAmount: input.fx.originalAmount, rate: input.fx.rate } : {}),
         createdAt: existing?.createdAt ?? now,
@@ -214,6 +217,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         date: input.date,
         ...(input.chargeDate && input.chargeDate !== input.date ? { chargeDate: input.chargeDate } : {}),
         ...(input.recurring && input.type === 'expense' ? { recurring: true } : {}),
+        ...(input.recurring && input.type === 'expense' && input.reminderDay ? { reminderDay: input.reminderDay } : {}),
         notes: input.notes?.trim() || undefined,
         ...(input.fx ? { currency: input.fx.currency, originalAmount: input.fx.originalAmount, rate: input.fx.rate } : {}),
         createdAt: now,

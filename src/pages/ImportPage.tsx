@@ -156,12 +156,17 @@ export function ImportPage() {
       // El pago de la tarjeta no es un ingreso ni un gasto nuevo: se desmarca por defecto.
       const payment = isCardPayment(description);
       // Gasto fijo: se sugiere si ya hay uno igual marcado como fijo en el historial.
-      const recurring = type === 'expense' && (e.recurring ?? operations.some((o) => o.recurring && sameRecurring(o, { ...o, description, categoryId })));
+      const knownFixed = operations
+        .filter((o) => o.recurring && sameRecurring(o, { ...o, description, categoryId }))
+        .sort((a, b) => b.date.localeCompare(a.date))[0];
+      const recurring = type === 'expense' && (e.recurring ?? !!knownFixed);
+      const reminderDay = recurring ? knownFixed?.reminderDay : undefined;
       return {
         i, r, date, chargeDate, currency, type, description, categoryId, duplicate, payment,
         matched: !!e.categoryId || suggestion.matched,
         include: e.include ?? (!duplicate && !payment),
         recurring,
+        reminderDay,
       };
     });
   }, [parsed, edits, defaultCurrency, negIsExpense, suggest, categories, operations, primary, currencies, installmentMode, statementDate, useCharge, paymentDate]);
@@ -195,6 +200,7 @@ export function ImportPage() {
           date: it.date,
           chargeDate: it.chargeDate,
           recurring: it.recurring,
+          reminderDay: it.reminderDay,
           notes: 'Importado',
         };
       });

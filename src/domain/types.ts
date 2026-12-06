@@ -32,6 +32,8 @@ export interface Operation {
   chargeDate?: ISODate;
   /** Gasto fijo que se repite todos los meses (UTE, alquiler, gastos comunes…). Se usa en la proyección. */
   recurring?: boolean;
+  /** Solo gastos fijos: día del mes límite para pagarlo; activa el recordatorio de pago. */
+  reminderDay?: number;
   notes?: string;
   /**
    * Solo si la operación se registró en una moneda distinta de la principal:

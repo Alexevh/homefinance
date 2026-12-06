@@ -44,6 +44,7 @@ export function OperationList({ operations, groupByDay = false, limit }: { opera
             {c ? c.name : 'Sin categoría'}
             {c?.archived ? ' (eliminada)' : ''}
             {o.recurring ? ' · fijo' : ''}
+            {o.reminderDay ? ` · vence el ${o.reminderDay}` : ''}
             {!groupByDay && ` · ${formatShortDate(d)}`}
             {o.chargeDate && ` · compra ${formatShortDate(o.date)}`}
             {o.notes ? ` · ${o.notes}` : ''}

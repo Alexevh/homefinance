@@ -62,6 +62,9 @@ function OperationForm() {
   const [showCharge, setShowCharge] = useState(!!editing?.chargeDate);
   const [recurring, setRecurring] = useState(editing?.recurring ?? preset?.recurring ?? false);
   const [recurringTouched, setRecurringTouched] = useState(!!editing || preset?.recurring != null);
+  const initialReminder = editing?.reminderDay ?? preset?.reminderDay;
+  const [remind, setRemind] = useState(!!initialReminder);
+  const [reminderDay, setReminderDay] = useState(initialReminder ?? Number((preset?.date ?? editing?.date ?? todayISO()).slice(8, 10)));
 
   const options = useMemo(
     () =>
@@ -73,12 +76,12 @@ function OperationForm() {
 
   /** Descripciones usadas antes (para autocompletar y sugerir categoría y si es un gasto fijo). */
   const suggestions = useMemo(() => {
-    const map = new Map<string, { categoryId: string; recurring: boolean }>();
+    const map = new Map<string, { categoryId: string; recurring: boolean; reminderDay?: number }>();
     const sorted = [...operations].sort((a, b) => b.date.localeCompare(a.date));
     for (const o of sorted) {
       if (o.type !== type) continue;
       const key = o.description.trim();
-      if (!map.has(key)) map.set(key, { categoryId: o.categoryId, recurring: !!o.recurring });
+      if (!map.has(key)) map.set(key, { categoryId: o.categoryId, recurring: !!o.recurring, reminderDay: o.reminderDay });
       if (map.size >= 200) break;
     }
     return map;
@@ -96,7 +99,14 @@ function OperationForm() {
     const s = suggestions.get(v.trim());
     if (s && !effectiveCategory && categories.some((c) => c.id === s.categoryId && !c.archived)) setCategoryId(s.categoryId);
     // Si ese gasto ya se marcó como fijo antes, se sugiere marcarlo de nuevo.
-    if (s && !recurringTouched) setRecurring(s.recurring);
+    if (s && !recurringTouched) {
+      setRecurring(s.recurring);
+      // También se sugiere el recordatorio de pago que tenía.
+      if (s.reminderDay) {
+        setRemind(true);
+        setReminderDay(s.reminderDay);
+      }
+    }
   }
 
   function validate(): Errors {
@@ -130,6 +140,7 @@ function OperationForm() {
         date,
         chargeDate: showCharge && chargeDate ? chargeDate : undefined,
         recurring: type === 'expense' && recurring,
+        reminderDay: type === 'expense' && recurring && remind ? reminderDay : undefined,
         notes,
       });
       const shown = fx ? `${formatMoneyIn(amount!, currency)} (≈ ${formatMoney(converted)})` : formatMoney(amount!);
@@ -141,6 +152,7 @@ function OperationForm() {
         setNotes('');
         setRecurring(false);
         setRecurringTouched(false);
+        setRemind(false);
         setErrors({});
         // Mantiene tipo, categoría y fecha para cargar varios seguidos.
         (document.getElementById('op-amount') as HTMLInputElement | null)?.focus();
@@ -349,6 +361,23 @@ function OperationForm() {
                 <span className="small muted"> · se repite todos los meses (el importe puede variar). Se usa para proyectar el cierre del mes.</span>
               </span>
             </label>
+          )}
+          {type === 'expense' && recurring && (
+            <div className="full row" style={{ gap: 10, paddingLeft: 24, flexWrap: 'wrap' }}>
+              <label className="row" style={{ flexWrap: 'nowrap', cursor: 'pointer', gap: 8 }}>
+                <input type="checkbox" checked={remind} onChange={(e) => setRemind(e.target.checked)} />
+                <span style={{ fontWeight: 500 }}>Recordarme el pago</span>
+              </label>
+              {remind && (
+                <label className="row" style={{ flexWrap: 'nowrap', gap: 6 }}>
+                  <span className="small muted">día límite</span>
+                  <select className="select" style={{ width: 'auto', minHeight: 32, padding: '4px 8px' }} value={reminderDay} onChange={(e) => setReminderDay(Number(e.target.value))} aria-label="Día límite de pago">
+                    {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{d}</option>)}
+                  </select>
+                  <span className="small muted">de cada mes</span>
+                </label>
+              )}
+            </div>
           )}
           <div className="field full row" style={{ gap: 4 }}>
             {!showCharge && (

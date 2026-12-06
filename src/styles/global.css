@@ -564,3 +564,27 @@ table.table.small { font-size: 0.8rem; }
   .delta-track { grid-column: 1 / -1; grid-row: 2; }
   .delta-amount { grid-row: 1; grid-column: 2; }
 }
+
+/* ---------- Pagos pendientes ---------- */
+.reminder-title-icon { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--primary-soft); color: var(--primary); }
+.reminder-title-icon svg { width: 16px; height: 16px; }
+.reminder-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.reminder-item { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); border-left: 4px solid var(--border); }
+.reminder-item.overdue { border-left-color: var(--expense); background: linear-gradient(90deg, var(--expense-soft), var(--surface) 60%); }
+.reminder-item.soon { border-left-color: var(--warning); background: linear-gradient(90deg, var(--warning-soft), var(--surface) 60%); }
+.reminder-item.upcoming { border-left-color: var(--primary); }
+.reminder-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; }
+.reminder-icon svg { width: 22px; height: 22px; stroke-width: 1.9; }
+.reminder-main { min-width: 0; }
+.reminder-desc { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reminder-status { display: flex; align-items: center; gap: 5px; font-size: 0.8rem; font-weight: 600; margin: 2px 0; }
+.reminder-status svg { width: 14px; height: 14px; flex: none; }
+.reminder-status.overdue { color: var(--expense); }
+.reminder-status.soon { color: var(--warning); }
+.reminder-status.upcoming { color: var(--primary); }
+.reminder-done { display: flex; align-items: center; gap: 12px; padding: 6px 2px; }
+.reminder-done-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--income-soft); color: var(--income); }
+.reminder-done-icon svg { width: 24px; height: 24px; }
+.kpi-pay.clickable { cursor: pointer; }
+.kpi-pay.clickable:hover { border-color: var(--primary); }
+.kpi-pay .kpi-sub { white-space: normal; }
