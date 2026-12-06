@@ -3,14 +3,16 @@ import { isValidISODate, isValidMonth } from './dates';
 import type { AppData, Category, Operation } from './types';
 import { DEFAULT_SETTINGS, normalizeSettings } from './types';
 import { CURRENCY_CODES } from './fx';
+import { deriveFixedExpenses, sameRecurring } from './analytics';
 
 export const EXPORT_FORMAT = 'homefinance-export';
 /**
  * Versión del formato. Se incrementa al agregar campos, para que una versión anterior de la app
  * rechace el archivo (con un aviso) en lugar de descartar en silencio los campos que no conoce.
  * 2: ahorros, fecha de pago, recordatorio de respaldo.
+ * 3: lista de gastos fijos (en versiones anteriores se deriva de los movimientos marcados como fijos).
  */
-export const EXPORT_VERSION = 2;
+export const EXPORT_VERSION = 3;
 
 const cents = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const isoDate = z.string().refine(isValidISODate, 'Fecha inválida (se espera AAAA-MM-DD)');
@@ -72,6 +74,16 @@ const savingsSnapshotSchema = z.object({
   amount: cents,
 });
 
+const fixedExpenseSchema = z.object({
+  id: z.string().min(1),
+  description: z.string().min(1).max(200),
+  categoryId: z.string().min(1),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  reminderDay: z.number().int().min(1).max(31).optional(),
+  active: z.boolean().default(true),
+  createdAt: z.string().default(() => new Date().toISOString()),
+});
+
 const settingsSchema = z.object({
   currency: z.string().refine((c) => CURRENCY_CODES.includes(c), 'Moneda no soportada'),
   locale: z.string().min(2),
@@ -92,6 +104,7 @@ export const exportSchema = z.object({
     monthBalances: z.array(monthBalanceSchema).default([]),
     savingsAccounts: z.array(savingsAccountSchema).default([]),
     savingsSnapshots: z.array(savingsSnapshotSchema).default([]),
+    fixedExpenses: z.array(fixedExpenseSchema).optional(),
     settings: settingsSchema.default(DEFAULT_SETTINGS),
   }),
 });
@@ -127,7 +140,10 @@ export function parseImport(text: string): ParseResult {
     if (res.error.issues.length > 8) errors.push(`… y ${res.error.issues.length - 8} errores más.`);
     return { ok: false, errors };
   }
-  const data = { ...res.data.data, settings: normalizeSettings(res.data.data.settings) } as AppData;
+  const settings = normalizeSettings(res.data.data.settings);
+  // Copias anteriores a la versión 3: la lista de gastos fijos se arma con los movimientos marcados como fijos.
+  const fixedExpenses = res.data.data.fixedExpenses ?? deriveFixedExpenses(res.data.data.operations as Operation[], settings.currency);
+  const data = { ...res.data.data, fixedExpenses, settings } as AppData;
   const errors: string[] = [];
   const warnings: string[] = [];
 
@@ -232,6 +248,11 @@ export function mergeData(current: AppData, incoming: AppData): { data: AppData;
       monthBalances: [...current.monthBalances, ...newBalances],
       savingsAccounts: [...current.savingsAccounts, ...incoming.savingsAccounts.filter((a) => !current.savingsAccounts.some((c) => c.id === a.id))],
       savingsSnapshots: [...current.savingsSnapshots, ...incoming.savingsSnapshots.filter((s) => !current.savingsSnapshots.some((c) => c.id === s.id))],
+      // Gastos fijos: se agregan los que no existen (mismo id o misma categoría y descripción).
+      fixedExpenses: [
+        ...current.fixedExpenses,
+        ...incoming.fixedExpenses.filter((f) => !current.fixedExpenses.some((c) => c.id === f.id || sameRecurring(c, f))),
+      ],
       settings: current.settings,
     },
     stats: {

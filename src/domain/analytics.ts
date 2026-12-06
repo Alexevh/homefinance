@@ -3,7 +3,7 @@
  * Todos los importes son centésimos enteros; las divisiones se redondean al final.
  */
 import { addMonths, dayOf, daysInMonth, monthOf } from './dates';
-import type { Budget, Category, Cents, ISODate, MonthBalance, MonthKey, Operation, OperationType } from './types';
+import type { Budget, Category, Cents, FixedExpense, ISODate, MonthBalance, MonthKey, Operation, OperationType } from './types';
 
 /**
  * Fecha en la que se contabiliza una operación: la fecha de pago si existe (p. ej. compras con tarjeta
@@ -184,30 +184,8 @@ export function dailyComparison(ops: Operation[], month: MonthKey, today: ISODat
   return rows;
 }
 
-export interface Projection {
-  /**
-   * 'live' = mes en curso con proyección, 'nodata' = mes en curso sin gastos fijos marcados el mes anterior,
-   * 'closed' = mes cerrado (valor real), 'future' = aún no comenzó.
-   */
-  status: 'live' | 'nodata' | 'closed' | 'future';
-  spent: Cents;
-  elapsed: number;
-  daysInMonth: number;
-  /** Gasto previsto al cierre = gastado + gastos fijos pendientes (solo 'live'; en 'closed' es el gasto real). */
-  projected: Cents | null;
-  /** Mes usado como referencia para los gastos fijos. */
-  previousMonth: MonthKey;
-  /** Gastos fijos del mes anterior que todavía no se registraron este mes. */
-  pending: Operation[];
-  pendingTotal: Cents;
-  /** Ritmo diario promedio (dato real). */
-  dailyRate: Cents;
-  /** Gasto diario disponible en lo que resta del mes, descontando los fijos pendientes (dato real, no estimación). */
-  dailyAllowance: Cents | null;
-}
-
 /** Descripción normalizada para comparar: minúsculas, sin acentos, números ni signos. */
-function recurringKey(s: string): string {
+export function fixedKey(s: string): string {
   return s
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
@@ -217,74 +195,150 @@ function recurringKey(s: string): string {
     .trim();
 }
 
-/**
- * ¿`b` es el mismo gasto fijo que `a`? Misma categoría y misma descripción normalizada,
- * o misma primera palabra significativa ("UTE noviembre" ≈ "UTE diciembre").
- */
-export function sameRecurring(a: Operation, b: Operation): boolean {
-  if (a.categoryId !== b.categoryId) return false;
-  const ka = recurringKey(a.description);
-  const kb = recurringKey(b.description);
+function sameDescription(a: string, b: string): boolean {
+  const ka = fixedKey(a);
+  const kb = fixedKey(b);
   if (ka && ka === kb) return true;
   const fa = ka.split(' ')[0] ?? '';
   return fa.length >= 3 && fa === (kb.split(' ')[0] ?? '');
 }
 
-/** Gastos fijos del mes anterior que todavía no tienen su equivalente registrado en `month`. */
-export function pendingRecurring(ops: Operation[], month: MonthKey): Operation[] {
-  const prev = addMonths(month, -1);
-  const previous = ops.filter((o) => o.type === 'expense' && o.recurring && monthOf(opDate(o)) === prev);
+/**
+ * ¿`b` es el mismo gasto fijo que `a`? Misma categoría y misma descripción normalizada,
+ * o misma primera palabra significativa ("UTE noviembre" ≈ "UTE diciembre").
+ */
+export function sameRecurring(a: { categoryId: string; description: string }, b: { categoryId: string; description: string }): boolean {
+  return a.categoryId === b.categoryId && sameDescription(a.description, b.description);
+}
+
+/** ¿La operación es un pago de este gasto fijo? */
+export function matchesFixed(f: FixedExpense, o: Operation): boolean {
+  return o.type === 'expense' && sameRecurring(f, o);
+}
+
+/** Último pago registrado de un gasto fijo antes de `beforeDate` (exclusive). */
+export function lastPayment(f: FixedExpense, ops: Operation[], beforeDate?: ISODate): Operation | undefined {
+  let best: Operation | undefined;
+  for (const o of ops) {
+    if (!matchesFixed(f, o)) continue;
+    const d = opDate(o);
+    if (beforeDate && d >= beforeDate) continue;
+    if (!best || d > opDate(best)) best = o;
+  }
+  return best;
+}
+
+export interface PendingFixed {
+  fixed: FixedExpense;
+  /** Último pago anterior a este mes (referencia del importe), si existe. */
+  last?: Operation;
+  /** Importe estimado en moneda principal (el del último pago; 0 si nunca se pagó). */
+  estimate: Cents;
+}
+
+/**
+ * Gastos fijos activos que todavía no tienen un pago registrado en `month`.
+ * Cada operación del mes cubre a lo sumo un gasto fijo.
+ */
+export function pendingFixed(ops: Operation[], fixed: FixedExpense[], month: MonthKey): PendingFixed[] {
   const current = ops.filter((o) => o.type === 'expense' && monthOf(opDate(o)) === month);
   const used = new Set<string>();
-  const pending: Operation[] = [];
-  for (const p of previous) {
-    // Cada gasto del mes actual cubre a lo sumo un fijo del mes anterior.
-    const match = current.find((c) => !used.has(c.id) && sameRecurring(p, c));
-    if (match) used.add(match.id);
-    else pending.push(p);
+  const pending: PendingFixed[] = [];
+  for (const f of fixed) {
+    if (!f.active) continue;
+    const match = current.find((c) => !used.has(c.id) && matchesFixed(f, c));
+    if (match) {
+      used.add(match.id);
+      continue;
+    }
+    const last = lastPayment(f, ops, `${month}-01`);
+    pending.push({ fixed: f, last, estimate: last?.amount ?? 0 });
   }
   return pending;
 }
 
-/** ¿El mes anterior tiene gastos marcados como fijos? Sin eso no hay base para proyectar. */
-export function hasRecurringIn(ops: Operation[], month: MonthKey): boolean {
-  return ops.some((o) => o.type === 'expense' && o.recurring && monthOf(opDate(o)) === month);
+/** Pago de este mes de un gasto fijo (si ya se registró). */
+export function paymentInMonth(f: FixedExpense, ops: Operation[], month: MonthKey): Operation | undefined {
+  return ops.find((o) => matchesFixed(f, o) && monthOf(opDate(o)) === month);
+}
+
+export interface Projection {
+  /**
+   * 'live' = mes en curso con proyección, 'nodata' = mes en curso sin gastos fijos definidos,
+   * 'closed' = mes cerrado (valor real), 'future' = aún no comenzó.
+   */
+  status: 'live' | 'nodata' | 'closed' | 'future';
+  spent: Cents;
+  elapsed: number;
+  daysInMonth: number;
+  /** Gasto previsto al cierre = gastado + gastos fijos pendientes (solo 'live'; en 'closed' es el gasto real). */
+  projected: Cents | null;
+  previousMonth: MonthKey;
+  /** Gastos fijos que todavía no se registraron este mes. */
+  pending: PendingFixed[];
+  pendingTotal: Cents;
+  /** Ritmo diario promedio (dato real). */
+  dailyRate: Cents;
+  /** Gasto diario disponible en lo que resta del mes, descontando los fijos pendientes (dato real, no estimación). */
+  dailyAllowance: Cents | null;
 }
 
 /**
- * Proyección al cierre del mes: lo gastado hasta hoy + los gastos fijos del mes anterior que aún no
- * se registraron este mes (UTE, alquiler, gastos comunes…). Si el mes anterior no tiene gastos fijos
- * marcados, no se proyecta (mejor sin dato que un dato malo).
+ * Proyección al cierre del mes: lo gastado hasta hoy + los gastos fijos activos que aún no se pagaron
+ * este mes (con el importe de su último pago como estimación). Sin gastos fijos definidos no se proyecta.
  *
- * `reference` define si hay gastos fijos en el mes anterior (por defecto, las mismas operaciones):
- * permite proyectar una categoría usando la disponibilidad de datos del total.
+ * `opts.available` permite decidir la disponibilidad con el total aunque se proyecte una sola categoría.
  */
 export function projectMonth(
   ops: Operation[],
   month: MonthKey,
   today: ISODate,
   funds: Cents,
-  reference: Operation[] = ops,
+  fixed: FixedExpense[],
+  opts: { available?: boolean } = {},
 ): Projection {
   const dim = daysInMonth(month);
   const elapsed = elapsedDays(month, today);
   const spent = totals(operationsInMonth(ops, month)).expense;
   const previousMonth = addMonths(month, -1);
-  const base = { spent, elapsed, daysInMonth: dim, previousMonth, pending: [] as Operation[], pendingTotal: 0 };
+  const base = { spent, elapsed, daysInMonth: dim, previousMonth, pending: [] as PendingFixed[], pendingTotal: 0 };
   if (elapsed === 0) return { ...base, status: 'future', projected: null, dailyRate: 0, dailyAllowance: null };
   const dailyRate = Math.round(expenseUpToDay(ops, month, elapsed) / elapsed);
   if (elapsed >= dim) return { ...base, status: 'closed', projected: spent, dailyRate, dailyAllowance: null };
 
   const remainingDays = dim - elapsed + 1; // incluye hoy
-  if (!hasRecurringIn(reference, previousMonth)) {
+  const available = opts.available ?? fixed.some((f) => f.active);
+  if (!available) {
     const dailyAllowance = funds > 0 ? Math.max(0, Math.floor((funds - spent) / remainingDays)) : null;
     return { ...base, status: 'nodata', projected: null, dailyRate, dailyAllowance };
   }
-  const pending = pendingRecurring(ops, month);
-  const pendingTotal = pending.reduce((s, o) => s + o.amount, 0);
+  const pending = pendingFixed(ops, fixed, month);
+  const pendingTotal = pending.reduce((s, p) => s + p.estimate, 0);
   const projected = spent + pendingTotal;
   const dailyAllowance = funds > 0 ? Math.max(0, Math.floor((funds - projected) / remainingDays)) : null;
   return { ...base, status: 'live', projected, pending, pendingTotal, dailyRate, dailyAllowance };
+}
+
+/**
+ * Arma la lista de gastos fijos a partir de operaciones marcadas como fijas (versiones anteriores):
+ * una por serie (categoría + descripción), con los datos del pago más reciente.
+ */
+export function deriveFixedExpenses(ops: Operation[], primary: string): FixedExpense[] {
+  const recurring = ops.filter((o) => o.type === 'expense' && o.recurring).sort((a, b) => opDate(b).localeCompare(opDate(a)));
+  const out: FixedExpense[] = [];
+  for (const o of recurring) {
+    if (out.some((f) => sameRecurring(f, o))) continue;
+    out.push({
+      id: `fixed:${o.categoryId}:${fixedKey(o.description) || o.id}`,
+      description: o.description,
+      categoryId: o.categoryId,
+      currency: o.currency ?? primary,
+      reminderDay: o.reminderDay,
+      active: true,
+      createdAt: o.createdAt || new Date().toISOString(),
+    });
+  }
+  return out;
 }
 
 export interface MonthlyTotalsRow extends Totals {
@@ -482,28 +536,24 @@ export function categoryDeltas(
 /* ------------------------------------------------------------------ */
 
 export interface FixedVariableSplit {
-  /** Gastos marcados como fijos registrados este mes. */
+  /** Pagos de gastos fijos registrados este mes. */
   fixed: Cents;
-  /** Fijos del mes anterior aún no registrados este mes (estimación con el importe del mes pasado). */
+  /** Fijos aún no pagados este mes (estimación con su último pago). */
   pendingFixed: Cents;
   /** El resto de los gastos del mes. */
   variable: Cents;
   /** Mes anterior completo. */
   previousFixed: Cents;
   previousVariable: Cents;
-  /** ¿Hay gastos fijos marcados en alguno de los dos meses? (si no, la división no aporta). */
+  /** ¿Hay gastos fijos definidos? (si no, la división no aporta). */
   hasFixed: boolean;
 }
 
-export function fixedVariableSplit(ops: Operation[], month: MonthKey): FixedVariableSplit {
+/** Un gasto cuenta como fijo si es el pago de un gasto fijo definido (o si se marcó como fijo). */
+export function fixedVariableSplit(ops: Operation[], fixed: FixedExpense[], month: MonthKey): FixedVariableSplit {
   const prev = addMonths(month, -1);
-  const prev2 = addMonths(month, -2);
-  // Un gasto es fijo si está marcado o si corresponde a un fijo del mes anterior (aunque no se haya marcado).
-  const recurringOf = (m: MonthKey) => ops.filter((o) => o.type === 'expense' && o.recurring && monthOf(opDate(o)) === m);
-  const prevRecurring = recurringOf(prev);
-  const prev2Recurring = recurringOf(prev2);
-  const isFixed = (o: Operation, reference: Operation[]) => !!o.recurring || reference.some((p) => sameRecurring(p, o));
-  let fixed = 0;
+  const isFixed = (o: Operation) => !!o.recurring || fixed.some((f) => matchesFixed(f, o));
+  let fixedSum = 0;
   let variable = 0;
   let previousFixed = 0;
   let previousVariable = 0;
@@ -511,15 +561,15 @@ export function fixedVariableSplit(ops: Operation[], month: MonthKey): FixedVari
     if (o.type !== 'expense') continue;
     const m = monthOf(opDate(o));
     if (m === month) {
-      if (isFixed(o, prevRecurring)) fixed += o.amount;
+      if (isFixed(o)) fixedSum += o.amount;
       else variable += o.amount;
     } else if (m === prev) {
-      if (isFixed(o, prev2Recurring)) previousFixed += o.amount;
+      if (isFixed(o)) previousFixed += o.amount;
       else previousVariable += o.amount;
     }
   }
-  const pendingFixed = pendingRecurring(ops, month).reduce((s, o) => s + o.amount, 0);
-  return { fixed, pendingFixed, variable, previousFixed, previousVariable, hasFixed: fixed > 0 || previousFixed > 0 };
+  const pending = pendingFixed(ops, fixed, month).reduce((s, p) => s + p.estimate, 0);
+  return { fixed: fixedSum, pendingFixed: pending, variable, previousFixed, previousVariable, hasFixed: fixed.some((f) => f.active) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -529,8 +579,7 @@ export function fixedVariableSplit(ops: Operation[], month: MonthKey): FixedVari
 export type ReminderStatus = 'overdue' | 'soon' | 'upcoming';
 
 export interface PaymentReminder {
-  /** Gasto fijo del mes anterior que sirve de referencia (descripción, categoría, importe estimado). */
-  op: Operation;
+  item: PendingFixed;
   dueDate: ISODate;
   /** Días hasta la fecha límite (negativo si ya venció). */
   daysLeft: number;
@@ -547,25 +596,29 @@ export function daysUntil(from: ISODate, to: ISODate): number {
 /** Días de anticipación con los que un pago pasa a "por vencer". */
 export const REMINDER_SOON_DAYS = 3;
 
-/**
- * Pagos pendientes del mes: gastos fijos con recordatorio del mes anterior que todavía no tienen
- * su equivalente registrado en `month`, con su fecha límite en este mes. Ordenados por fecha límite.
- */
-export function paymentReminders(ops: Operation[], month: MonthKey, today: ISODate): PaymentReminder[] {
-  const dim = daysInMonth(month);
-  return pendingRecurring(ops, month)
-    .filter((o) => o.reminderDay)
-    .map((op) => {
-      const day = Math.min(op.reminderDay!, dim);
-      const dueDate = `${month}-${String(day).padStart(2, '0')}`;
-      const daysLeft = daysUntil(today, dueDate);
-      const status: ReminderStatus = daysLeft < 0 ? 'overdue' : daysLeft <= REMINDER_SOON_DAYS ? 'soon' : 'upcoming';
-      return { op, dueDate, daysLeft, status };
-    })
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.op.description.localeCompare(b.op.description, 'es'));
+/** Fecha límite de un gasto fijo en un mes (el día se ajusta al largo del mes). */
+export function dueDateIn(f: FixedExpense, month: MonthKey): ISODate | null {
+  if (!f.reminderDay) return null;
+  return `${month}-${String(Math.min(f.reminderDay, daysInMonth(month))).padStart(2, '0')}`;
 }
 
-/** ¿Hay algún gasto con recordatorio de pago configurado? */
-export function hasPaymentReminders(ops: Operation[]): boolean {
-  return ops.some((o) => o.type === 'expense' && o.recurring && o.reminderDay);
+export function reminderStatus(dueDate: ISODate, today: ISODate): { daysLeft: number; status: ReminderStatus } {
+  const daysLeft = daysUntil(today, dueDate);
+  return { daysLeft, status: daysLeft < 0 ? 'overdue' : daysLeft <= REMINDER_SOON_DAYS ? 'soon' : 'upcoming' };
+}
+
+/** Pagos pendientes del mes: gastos fijos con día límite aún no pagados, ordenados por fecha límite. */
+export function paymentReminders(ops: Operation[], fixed: FixedExpense[], month: MonthKey, today: ISODate): PaymentReminder[] {
+  return pendingFixed(ops, fixed, month)
+    .filter((p) => p.fixed.reminderDay)
+    .map((item) => {
+      const dueDate = dueDateIn(item.fixed, month)!;
+      return { item, dueDate, ...reminderStatus(dueDate, today) };
+    })
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.item.fixed.description.localeCompare(b.item.fixed.description, 'es'));
+}
+
+/** ¿Hay algún gasto fijo activo con recordatorio de pago? */
+export function hasPaymentReminders(fixed: FixedExpense[]): boolean {
+  return fixed.some((f) => f.active && f.reminderDay);
 }

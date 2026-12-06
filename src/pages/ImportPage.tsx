@@ -48,6 +48,7 @@ const EXAMPLE = `03/11/26  TIENDA INGLESA PUNTA CARRETAS   2.350,00
 export function ImportPage() {
   const operations = useFinanceStore((s) => s.operations);
   const categories = useFinanceStore((s) => s.categories);
+  const fixedExpenses = useFinanceStore((s) => s.fixedExpenses);
   const settings = useFinanceStore((s) => s.settings);
   const addOperations = useFinanceStore((s) => s.addOperations);
   const toast = useFinanceStore((s) => s.toast);
@@ -156,9 +157,8 @@ export function ImportPage() {
       // El pago de la tarjeta no es un ingreso ni un gasto nuevo: se desmarca por defecto.
       const payment = isCardPayment(description);
       // Gasto fijo: se sugiere si ya hay uno igual marcado como fijo en el historial.
-      const knownFixed = operations
-        .filter((o) => o.recurring && sameRecurring(o, { ...o, description, categoryId }))
-        .sort((a, b) => b.date.localeCompare(a.date))[0];
+      // Gasto fijo: se sugiere si corresponde a uno de la lista de gastos fijos.
+      const knownFixed = fixedExpenses.find((f) => f.active && sameRecurring(f, { description, categoryId }));
       const recurring = type === 'expense' && (e.recurring ?? !!knownFixed);
       const reminderDay = recurring ? knownFixed?.reminderDay : undefined;
       return {
@@ -169,7 +169,7 @@ export function ImportPage() {
         reminderDay,
       };
     });
-  }, [parsed, edits, defaultCurrency, negIsExpense, suggest, categories, operations, primary, currencies, installmentMode, statementDate, useCharge, paymentDate]);
+  }, [parsed, edits, defaultCurrency, negIsExpense, suggest, categories, operations, primary, currencies, installmentMode, statementDate, useCharge, paymentDate, fixedExpenses]);
   const hasInstallments = parsed?.rows.some((r) => r.installment) ?? false;
 
   const selected = items.filter((it) => it.include);

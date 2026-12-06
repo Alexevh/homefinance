@@ -112,6 +112,23 @@ export interface SavingsSnapshot {
   amount: Cents;
 }
 
+/**
+ * Gasto fijo mensual (UTE, alquiler, gastos comunes…). El importe varía cada mes: los pagos se registran
+ * como operaciones normales y se reconocen por categoría y descripción.
+ */
+export interface FixedExpense {
+  id: string;
+  description: string;
+  categoryId: string;
+  /** Moneda en que se suele pagar. */
+  currency: string;
+  /** Día límite de pago (1-31); si existe, se muestra en "Pagos pendientes". */
+  reminderDay?: number;
+  /** Pausado: no se proyecta ni se recuerda. */
+  active: boolean;
+  createdAt: string;
+}
+
 export interface AppData {
   categories: Category[];
   operations: Operation[];
@@ -119,5 +136,6 @@ export interface AppData {
   monthBalances: MonthBalance[];
   savingsAccounts: SavingsAccount[];
   savingsSnapshots: SavingsSnapshot[];
+  fixedExpenses: FixedExpense[];
   settings: Settings;
 }

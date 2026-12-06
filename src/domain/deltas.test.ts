@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { categoryDeltas, fixedVariableSplit } from './analytics';
 import { defaultCategories } from './defaults';
-import type { Operation } from './types';
+import type { FixedExpense, Operation } from './types';
 
 const op = (id: string, p: Partial<Operation>): Operation => ({
   id, type: 'expense', description: id, amount: 0, categoryId: 'exp-otros', date: '2026-12-01', createdAt: '', updatedAt: '', ...p,
 });
 const cats = defaultCategories();
+const fixed: FixedExpense[] = [
+  { id: 'f-ute', description: 'UTE', categoryId: 'exp-servicios', currency: 'USD', active: true, createdAt: '' },
+];
 
 const ops = [
   op('n1', { categoryId: 'exp-alimentos', date: '2026-11-03', amount: 10000 }),
@@ -47,7 +50,7 @@ describe('cambios por categoría vs mes anterior', () => {
 
 describe('fijos vs variables', () => {
   it('separa fijos (registrados y pendientes) de variables', () => {
-    const s = fixedVariableSplit(ops, '2026-12');
+    const s = fixedVariableSplit(ops, fixed, '2026-12');
     expect(s).toMatchObject({
       fixed: 0,
       pendingFixed: 12000, // la UTE de noviembre aún no se registró
@@ -57,10 +60,10 @@ describe('fijos vs variables', () => {
       hasFixed: true,
     });
     const withUte = [...ops, op('d5', { categoryId: 'exp-servicios', date: '2026-12-06', amount: 13000, recurring: true, description: 'UTE' })];
-    expect(fixedVariableSplit(withUte, '2026-12')).toMatchObject({ fixed: 13000, pendingFixed: 0 });
-    expect(fixedVariableSplit([op('x', { amount: 1 })], '2026-12').hasFixed).toBe(false);
-    // la UTE de diciembre sin marcar cuenta como fija porque corresponde a la de noviembre
+    expect(fixedVariableSplit(withUte, fixed, '2026-12')).toMatchObject({ fixed: 13000, pendingFixed: 0 });
+    expect(fixedVariableSplit([op('x', { amount: 1 })], [], '2026-12').hasFixed).toBe(false);
+    // la UTE de diciembre sin marcar cuenta como fija porque corresponde al gasto fijo UTE
     const unmarked = [...ops, op('d6', { categoryId: 'exp-servicios', date: '2026-12-06', amount: 13000, description: 'UTE diciembre' })];
-    expect(fixedVariableSplit(unmarked, '2026-12')).toMatchObject({ fixed: 13000, pendingFixed: 0, variable: 18500 + 2000 + 3200 + 999 });
+    expect(fixedVariableSplit(unmarked, fixed, '2026-12')).toMatchObject({ fixed: 13000, pendingFixed: 0, variable: 18500 + 2000 + 3200 + 999 });
   });
 });

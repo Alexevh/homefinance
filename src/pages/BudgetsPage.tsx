@@ -39,6 +39,7 @@ function BudgetEditor({ month }: { month: MonthKey }) {
   const categories = useFinanceStore((s) => s.categories);
   const operations = useFinanceStore((s) => s.operations);
   const budgets = useFinanceStore((s) => s.budgets);
+  const fixedExpenses = useFinanceStore((s) => s.fixedExpenses);
   const setMonthBudgets = useFinanceStore((s) => s.setMonthBudgets);
   const clearMonthBudgets = useFinanceStore((s) => s.clearMonthBudgets);
   const toast = useFinanceStore((s) => s.toast);
@@ -61,13 +62,20 @@ function BudgetEditor({ month }: { month: MonthKey }) {
   const elapsed = elapsedDays(month, today);
   const dim = daysInMonth(month);
   const isLive = elapsed > 0 && elapsed < dim;
-  // Solo se proyecta si el mes anterior tiene gastos fijos marcados (mismo criterio que el dashboard).
-  const canProject = isLive && projectMonth(operations, month, today, 0).status === 'live';
+  // Solo se proyecta si hay gastos fijos definidos (mismo criterio que el dashboard).
+  const canProject = isLive && projectMonth(operations, month, today, 0, fixedExpenses).status === 'live';
 
   /** Proyección por categoría: gastado + fijos pendientes de esa categoría. */
   const projectionFor = (catId: string): Cents | null => {
     if (!canProject) return null;
-    return projectMonth(operations.filter((o) => o.categoryId === catId), month, today, 0, operations).projected;
+    return projectMonth(
+      operations.filter((o) => o.categoryId === catId),
+      month,
+      today,
+      0,
+      fixedExpenses.filter((f) => f.categoryId === catId),
+      { available: true },
+    ).projected;
   };
 
   const rows = expenseCats.map((c) => {
@@ -191,8 +199,8 @@ function BudgetEditor({ month }: { month: MonthKey }) {
         </div>
         <p className="small muted" style={{ marginTop: 12 }}>
           Los promedios y proyecciones son <strong>estimaciones</strong> basadas en tu historial; no son valores reales. La proyección
-          suma lo gastado hasta hoy y los gastos fijos del mes anterior que todavía no registraste este mes.
-          {isLive && !canProject && ' Como el mes anterior no tiene gastos marcados como fijos, no se muestran proyecciones.'}
+          suma lo gastado hasta hoy y los gastos fijos que todavía no registraste este mes.
+          {isLive && !canProject && ' Como todavía no definiste gastos fijos, no se muestran proyecciones.'}
         </p>
       </div>
 

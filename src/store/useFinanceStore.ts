@@ -10,11 +10,13 @@ import { defaultCategories, newId } from '../domain/defaults';
 import { mergeData, type MergeStats } from '../domain/importExport';
 import { setMoneyFormat } from '../domain/money';
 import { snapshotId } from '../domain/savings';
+import { matchesFixed, sameRecurring } from '../domain/analytics';
 import type {
   AppData,
   Budget,
   Category,
   Cents,
+  FixedExpense,
   ISODate,
   MonthKey,
   Operation,
@@ -57,6 +59,15 @@ export interface SavingsAccountInput {
   currency: string;
   /** Saldo inicial (solo al crear): se registra en el mes indicado. */
   initial?: { month: MonthKey; amount: Cents };
+}
+
+export interface FixedExpenseInput {
+  id?: string;
+  description: string;
+  categoryId: string;
+  currency: string;
+  reminderDay?: number;
+  active?: boolean;
 }
 
 export interface QuickAddState {
@@ -102,6 +113,9 @@ interface FinanceState extends AppData {
   deleteSavingsAccount(id: string): Promise<'archived' | 'deleted'>;
   /** Registra los saldos de un mes. `amount: null` borra el registro de ese mes. */
   setSavingsSnapshots(month: MonthKey, entries: { accountId: string; amount: Cents | null }[]): Promise<void>;
+  saveFixedExpense(input: FixedExpenseInput): Promise<FixedExpense>;
+  /** Elimina el gasto fijo; sus pagos quedan como gastos normales (se les quita la marca de fijo). */
+  deleteFixedExpense(id: string): Promise<void>;
   updateSettings(s: Partial<Settings>): Promise<void>;
   importData(incoming: AppData, mode: 'replace' | 'merge'): Promise<MergeStats | null>;
   /** Reemplaza todos los datos por una versión transformada (p. ej. tras un cambio de moneda). */
@@ -147,6 +161,42 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
     }
   }
 
+  /**
+   * Gastos marcados como fijos: si no existe el gasto fijo correspondiente, se crea.
+   * Con `updateReminder`, el día límite del gasto fijo pasa a ser el indicado en la operación.
+   */
+  async function syncFixed(ops: Operation[], reminders: Map<string, number | undefined> | null) {
+    const primary = get().settings.currency;
+    let list = [...get().fixedExpenses];
+    const changed: FixedExpense[] = [];
+    for (const o of ops) {
+      if (o.type !== 'expense' || !o.recurring) continue;
+      const existing = list.find((f) => matchesFixed(f, o));
+      if (!existing) {
+        const created: FixedExpense = {
+          id: newId(),
+          description: o.description,
+          categoryId: o.categoryId,
+          currency: o.currency ?? primary,
+          reminderDay: reminders?.get(o.id) ?? o.reminderDay,
+          active: true,
+          createdAt: new Date().toISOString(),
+        };
+        list = [...list, created];
+        changed.push(created);
+      } else if (reminders && reminders.has(o.id) && reminders.get(o.id) !== existing.reminderDay) {
+        const updated = { ...existing, reminderDay: reminders.get(o.id) };
+        list = list.map((f) => (f.id === existing.id ? updated : f));
+        changed.push(updated);
+      }
+    }
+    if (!changed.length) return;
+    await guarded(async () => {
+      for (const f of changed) await repo.putFixedExpense(f);
+    });
+    set({ fixedExpenses: list });
+  }
+
   return {
     categories: [],
     operations: [],
@@ -154,6 +204,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
     monthBalances: [],
     savingsAccounts: [],
     savingsSnapshots: [],
+    fixedExpenses: [],
     settings: DEFAULT_SETTINGS,
     status: 'loading',
     quickAdd: { open: false },
@@ -202,6 +253,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         operations: existing ? s.operations.map((o) => (o.id === op.id ? op : o)) : [...s.operations, op],
         ...(nextSettings ? { settings: nextSettings } : {}),
       }));
+      // La casilla "Gasto fijo" crea el gasto fijo si no existe y actualiza su día límite.
+      if (op.recurring) await syncFixed([op], new Map([[op.id, input.reminderDay]]));
       return op;
     },
 
@@ -231,6 +284,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         if (nextSettings) await repo.putSettings(nextSettings);
       });
       set((s) => ({ operations: [...s.operations, ...ops], ...(nextSettings ? { settings: nextSettings } : {}) }));
+      await syncFixed(ops, null);
       return ops.length;
     },
 
@@ -388,6 +442,44 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
       set((s) => ({ savingsSnapshots: [...s.savingsSnapshots.filter((x) => !touched.has(x.id)), ...puts] }));
     },
 
+    async saveFixedExpense(input) {
+      const existing = input.id ? get().fixedExpenses.find((f) => f.id === input.id) : undefined;
+      const fixed: FixedExpense = {
+        id: existing?.id ?? newId(),
+        description: input.description.trim(),
+        categoryId: input.categoryId,
+        currency: input.currency,
+        reminderDay: input.reminderDay || undefined,
+        active: input.active ?? existing?.active ?? true,
+        createdAt: existing?.createdAt ?? new Date().toISOString(),
+      };
+      await guarded(() => repo.putFixedExpense(fixed));
+      set((s) => ({
+        fixedExpenses: existing ? s.fixedExpenses.map((f) => (f.id === fixed.id ? fixed : f)) : [...s.fixedExpenses, fixed],
+      }));
+      return fixed;
+    },
+
+    async deleteFixedExpense(id) {
+      const fixed = get().fixedExpenses.find((f) => f.id === id);
+      if (!fixed) return;
+      // Sus pagos quedan como gastos normales: se les quita la marca de fijo (y el día límite heredado).
+      const now = new Date().toISOString();
+      const others = get().fixedExpenses.filter((f) => f.id !== id);
+      const touched = get()
+        .operations.filter((o) => o.recurring && sameRecurring(fixed, o) && !others.some((f) => matchesFixed(f, o)))
+        .map((o) => {
+          const { recurring: _r, reminderDay: _d, ...rest } = o;
+          return { ...rest, updatedAt: now };
+        });
+      await guarded(async () => {
+        await repo.deleteFixedExpense(id);
+        if (touched.length) await repo.putOperations(touched);
+      });
+      const byId = new Map(touched.map((o) => [o.id, o]));
+      set((s) => ({ fixedExpenses: others, operations: s.operations.map((o) => byId.get(o.id) ?? o) }));
+    },
+
     async updateSettings(partial) {
       const settings = { ...get().settings, ...partial };
       await guarded(() => repo.putSettings(settings));
@@ -404,6 +496,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         monthBalances: s.monthBalances,
         savingsAccounts: s.savingsAccounts,
         savingsSnapshots: s.savingsSnapshots,
+        fixedExpenses: s.fixedExpenses,
         settings: s.settings,
       };
       let next: AppData;
@@ -435,6 +528,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
         monthBalances: [],
         savingsAccounts: [],
         savingsSnapshots: [],
+        fixedExpenses: [],
         settings: DEFAULT_SETTINGS,
       };
       await guarded(() => repo.replaceAll(fresh));
@@ -480,6 +574,7 @@ export function selectAppData(s: FinanceState): AppData {
     monthBalances: s.monthBalances,
     savingsAccounts: s.savingsAccounts,
     savingsSnapshots: s.savingsSnapshots,
+    fixedExpenses: s.fixedExpenses,
     settings: s.settings,
   };
 }

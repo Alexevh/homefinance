@@ -10,7 +10,7 @@ const op = (id: string, p: Partial<Operation>): Operation => ({
   createdAt: '2026-12-06T03:44:13.362Z', updatedAt: '2026-12-06T03:44:13.362Z', ...p,
 });
 const data = (ops: Operation[]): AppData => ({
-  categories: defaultCategories(), operations: ops, budgets: [], monthBalances: [], savingsAccounts: [], savingsSnapshots: [], settings: DEFAULT_SETTINGS,
+  categories: defaultCategories(), operations: ops, budgets: [], monthBalances: [], savingsAccounts: [], savingsSnapshots: [], fixedExpenses: [], settings: DEFAULT_SETTINGS,
 });
 
 describe('importar una copia en otra instancia', () => {
@@ -52,5 +52,23 @@ describe('importar una copia en otra instancia', () => {
   it('la exportación conserva la fecha de pago', () => {
     const res = parseImport(JSON.stringify(buildExport(exported)));
     expect(res.ok && res.data.operations.filter((o) => o.chargeDate).length).toBe(2);
+  });
+});
+
+describe('copias anteriores a la lista de gastos fijos', () => {
+  it('al importar una copia v2 se arma la lista con los movimientos marcados como fijos', () => {
+    const v2 = {
+      ...buildExport(data([op('ute', { description: 'UTE', categoryId: 'exp-servicios', recurring: true, reminderDay: 15 }), op('otro', {})])),
+      version: 2,
+    } as { version: number; data: { fixedExpenses?: unknown } };
+    delete v2.data.fixedExpenses;
+    const res = parseImport(JSON.stringify(v2));
+    expect(res.ok && res.data.fixedExpenses.map((f) => [f.description, f.reminderDay])).toEqual([['UTE', 15]]);
+  });
+
+  it('una copia v3 conserva su lista tal cual', () => {
+    const d = { ...data([]), fixedExpenses: [{ id: 'x', description: 'Alquiler', categoryId: 'exp-vivienda', currency: 'USD', active: false, createdAt: '' }] };
+    const res = parseImport(JSON.stringify(buildExport(d)));
+    expect(res.ok && res.data.fixedExpenses).toEqual(d.fixedExpenses);
   });
 });

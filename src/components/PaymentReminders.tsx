@@ -1,6 +1,6 @@
 import { useMemo, type ComponentType, type SVGProps } from 'react';
-import { paymentReminders, type PaymentReminder } from '../domain/analytics';
-import { formatShortDate, formatMonth, addMonths } from '../domain/dates';
+import { paymentReminders, type PaymentReminder, type PendingFixed } from '../domain/analytics';
+import { formatShortDate, formatMonth } from '../domain/dates';
 import { formatMoney, formatMoneyIn } from '../domain/money';
 import type { Category, MonthKey } from '../domain/types';
 import { useFinanceStore } from '../store/useFinanceStore';
@@ -65,7 +65,24 @@ const STATUS = {
   upcoming: { Icon: IconCalendar, cls: 'upcoming' },
 } as const;
 
-function statusText(r: PaymentReminder): string {
+/** Importe de referencia de un gasto fijo pendiente (su último pago), o null si nunca se pagó. */
+export function lastAmountText(p: PendingFixed): string | null {
+  const o = p.last;
+  if (!o) return null;
+  return o.currency && o.originalAmount != null ? formatMoneyIn(o.originalAmount, o.currency) : formatMoney(o.amount);
+}
+
+/** Opciones para abrir el formulario de pago de un gasto fijo (sin importe: varía de un mes a otro). */
+export function payPreset(p: PendingFixed, prevLabel: string) {
+  const last = lastAmountText(p);
+  return {
+    preset: { type: 'expense' as const, description: p.fixed.description, categoryId: p.fixed.categoryId, recurring: true, reminderDay: p.fixed.reminderDay },
+    presetCurrency: p.fixed.currency,
+    hint: last ? `El último pago (${prevLabel}) fue de ${last}.` : undefined,
+  };
+}
+
+export function statusText(r: { daysLeft: number }): string {
   if (r.daysLeft < 0) return r.daysLeft === -1 ? 'Venció ayer' : `Venció hace ${-r.daysLeft} días`;
   if (r.daysLeft === 0) return 'Vence hoy';
   if (r.daysLeft === 1) return 'Vence mañana';
@@ -76,23 +93,17 @@ function statusText(r: PaymentReminder): string {
 export function PaymentRemindersCard({ month, today }: { month: MonthKey; today: string }) {
   const operations = useFinanceStore((s) => s.operations);
   const categories = useFinanceStore((s) => s.categories);
+  const fixedExpenses = useFinanceStore((s) => s.fixedExpenses);
   const openQuickAdd = useFinanceStore((s) => s.openQuickAdd);
-  const reminders = useMemo(() => paymentReminders(operations, month, today), [operations, month, today]);
+  const reminders = useMemo(() => paymentReminders(operations, fixedExpenses, month, today), [operations, fixedExpenses, month, today]);
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
-  const prevName = formatMonth(addMonths(month, -1)).toLowerCase();
   const overdue = reminders.filter((r) => r.status === 'overdue').length;
   const soon = reminders.filter((r) => r.status === 'soon').length;
-  const total = reminders.reduce((s, r) => s + r.op.amount, 0);
+  const total = reminders.reduce((s, r) => s + r.item.estimate, 0);
 
   function pay(r: PaymentReminder) {
-    const o = r.op;
-    const last = o.currency && o.originalAmount != null ? formatMoneyIn(o.originalAmount, o.currency) : formatMoney(o.amount);
-    openQuickAdd({
-      // Sin importe: el gasto es fijo pero el monto varía. Se mantiene el recordatorio para el mes siguiente.
-      preset: { type: 'expense', description: o.description, categoryId: o.categoryId, recurring: true, reminderDay: o.reminderDay },
-      presetCurrency: o.currency,
-      hint: `En ${prevName} fueron ${last}.`,
-    });
+    // Sin importe: el gasto es fijo pero el monto varía.
+    openQuickAdd(payPreset(r.item, r.item.last ? formatShortDate(r.item.last.chargeDate ?? r.item.last.date) : ''));
   }
 
   return (
@@ -121,23 +132,24 @@ export function PaymentRemindersCard({ month, today }: { month: MonthKey; today:
       ) : (
         <ul className="reminder-grid">
           {reminders.map((r) => {
-            const cat = catById.get(r.op.categoryId);
-            const Icon = iconFor(r.op.description, cat);
+            const f = r.item.fixed;
+            const cat = catById.get(f.categoryId);
+            const Icon = iconFor(f.description, cat);
             const color = cat?.color ?? '#5f6b7a';
             const st = STATUS[r.status];
-            const last = r.op.currency && r.op.originalAmount != null ? formatMoneyIn(r.op.originalAmount, r.op.currency) : formatMoney(r.op.amount);
+            const last = lastAmountText(r.item);
             return (
-              <li key={r.op.id} className={`reminder-item ${st.cls}`}>
+              <li key={f.id} className={`reminder-item ${st.cls}`}>
                 <span className="reminder-icon" style={{ color, background: `${color}1f` }} aria-hidden>
                   <Icon />
                 </span>
                 <div className="reminder-main">
-                  <div className="reminder-desc" title={r.op.description}>{r.op.description}</div>
+                  <div className="reminder-desc" title={f.description}>{f.description}</div>
                   <div className={`reminder-status ${st.cls}`}>
                     <st.Icon aria-hidden />
                     <span>{statusText(r)} · {formatShortDate(r.dueDate)}</span>
                   </div>
-                  <div className="small muted">Mes pasado: {last}</div>
+                  <div className="small muted">{last ? `Último pago: ${last}` : 'Todavía sin pagos registrados'}</div>
                 </div>
                 <button className="btn btn-sm btn-primary" onClick={() => pay(r)}>Pagar</button>
               </li>

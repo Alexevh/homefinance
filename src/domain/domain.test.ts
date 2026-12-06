@@ -4,6 +4,7 @@ import {
   budgetsForMonth,
   categoryAverages,
   closingBalance,
+  deriveFixedExpenses,
   dailyComparison,
   monthSummary,
   projectMonth,
@@ -14,7 +15,7 @@ import { defaultCategories } from './defaults';
 import { buildExport, mergeData, parseImport } from './importExport';
 import { convertToPrimary, parseRate, quotePair } from './fx';
 import { formatMoney, formatMoneyIn, parseAmount, setMoneyFormat } from './money';
-import type { AppData, Budget, Operation } from './types';
+import type { AppData, Budget, FixedExpense, Operation } from './types';
 import { DEFAULT_SETTINGS, normalizeSettings } from './types';
 
 let seq = 0;
@@ -153,44 +154,55 @@ describe('resumen del mes', () => {
     expect(rows[30].previous).toBeNull(); // noviembre tiene 30 días
   });
 
-  it('sin gastos fijos marcados el mes anterior no proyecta', () => {
-    const p = projectMonth(ops, '2026-12', '2026-12-05', 10000000);
+  it('sin gastos fijos definidos no proyecta', () => {
+    const p = projectMonth(ops, '2026-12', '2026-12-05', 10000000, []);
     expect(p.status).toBe('nodata');
     expect(p.projected).toBeNull();
-    expect(projectMonth(ops, '2026-11', '2026-12-05', 0)).toMatchObject({ status: 'closed', projected: 6000000 });
-    expect(projectMonth(ops, '2027-01', '2026-12-05', 0)).toMatchObject({ status: 'future', projected: null });
+    expect(projectMonth(ops, '2026-11', '2026-12-05', 0, [])).toMatchObject({ status: 'closed', projected: 6000000 });
+    expect(projectMonth(ops, '2027-01', '2026-12-05', 0, [])).toMatchObject({ status: 'future', projected: null });
   });
 
-  it('proyecta gastado + gastos fijos del mes anterior aún no registrados', () => {
-    const fixed = [
-      op({ amount: 12000, date: '2026-11-08', description: 'UTE noviembre', categoryId: 'exp-servicios', recurring: true }),
-      op({ amount: 15000, date: '2026-11-10', description: 'Gastos comunes', categoryId: 'exp-vivienda', recurring: true }),
-      op({ amount: 3000, date: '2026-11-12', description: 'Antel', categoryId: 'exp-servicios', recurring: true }),
-      op({ amount: 50000, date: '2026-11-20', description: 'Supermercado', categoryId: 'exp-alimentos' }), // variable: no cuenta
-      // diciembre: ya se pagó Antel (otro importe) y UTE con otra descripción
+  it('proyecta gastado + gastos fijos aún no pagados este mes (con su último pago)', () => {
+    const fx = (id: string, description: string, categoryId: string): FixedExpense => ({ id, description, categoryId, currency: 'USD', active: true, createdAt: '' });
+    const fixedList = [
+      fx('ute', 'UTE', 'exp-servicios'),
+      fx('gc', 'Gastos comunes', 'exp-vivienda'),
+      fx('antel', 'Antel', 'exp-servicios'),
+      fx('nuevo', 'Colegio', 'exp-educacion'), // sin pagos: se lista pero estima 0
+      { ...fx('pausa', 'Gimnasio', 'exp-otros'), active: false },
+    ];
+    const hist = [
+      op({ amount: 12000, date: '2026-11-08', description: 'UTE noviembre', categoryId: 'exp-servicios' }),
+      op({ amount: 15000, date: '2026-11-10', description: 'Gastos comunes', categoryId: 'exp-vivienda' }),
+      op({ amount: 3000, date: '2026-11-12', description: 'Antel', categoryId: 'exp-servicios' }),
+      op({ amount: 50000, date: '2026-11-20', description: 'Supermercado', categoryId: 'exp-alimentos' }),
       op({ amount: 3500, date: '2026-12-02', description: 'ANTEL', categoryId: 'exp-servicios' }),
       op({ amount: 20000, date: '2026-12-03', description: 'Compras', categoryId: 'exp-alimentos' }),
     ];
-    const p = projectMonth(fixed, '2026-12', '2026-12-05', 100000);
+    const p = projectMonth(hist, '2026-12', '2026-12-05', 100000, fixedList);
     expect(p.status).toBe('live');
-    expect(p.pending.map((o) => o.description)).toEqual(['UTE noviembre', 'Gastos comunes']);
+    expect(p.pending.map((x) => [x.fixed.description, x.estimate])).toEqual([['UTE', 12000], ['Gastos comunes', 15000], ['Colegio', 0]]);
     expect(p.pendingTotal).toBe(27000);
     expect(p.projected).toBe(3500 + 20000 + 27000);
-    // al registrar la UTE de diciembre (otro importe), deja de estar pendiente
-    const withUte = [...fixed, op({ amount: 13000, date: '2026-12-05', description: 'UTE diciembre', categoryId: 'exp-servicios' })];
-    expect(projectMonth(withUte, '2026-12', '2026-12-05', 0).pending.map((o) => o.description)).toEqual(['Gastos comunes']);
-    // por categoría (usando la disponibilidad del total)
-    const servicios = fixed.filter((o) => o.categoryId === 'exp-servicios');
-    expect(projectMonth(servicios, '2026-12', '2026-12-05', 0, fixed).projected).toBe(3500 + 12000);
+    const withUte = [...hist, op({ amount: 13000, date: '2026-12-05', description: 'UTE diciembre', categoryId: 'exp-servicios' })];
+    expect(projectMonth(withUte, '2026-12', '2026-12-05', 0, fixedList).pending.map((x) => x.fixed.description)).toEqual(['Gastos comunes', 'Colegio']);
+    // por categoría
+    const servicios = hist.filter((o) => o.categoryId === 'exp-servicios');
+    expect(projectMonth(servicios, '2026-12', '2026-12-05', 0, fixedList.filter((f) => f.categoryId === 'exp-servicios'), { available: true }).projected).toBe(3500 + 12000);
   });
 
-  it('un mismo gasto del mes actual no cubre dos fijos distintos', () => {
-    const two = [
-      op({ amount: 100, date: '2026-11-01', description: 'Cuota club', categoryId: 'exp-otros', recurring: true }),
-      op({ amount: 100, date: '2026-11-02', description: 'Cuota club', categoryId: 'exp-otros', recurring: true }),
-      op({ amount: 100, date: '2026-12-01', description: 'Cuota club', categoryId: 'exp-otros' }),
+  it('arma la lista de gastos fijos desde movimientos marcados (compatibilidad)', () => {
+    const marked = [
+      op({ amount: 100, date: '2026-10-08', description: 'UTE octubre', categoryId: 'exp-servicios', recurring: true }),
+      op({ amount: 120, date: '2026-11-08', description: 'UTE noviembre', categoryId: 'exp-servicios', recurring: true, reminderDay: 15 }),
+      op({ amount: 900, date: '2026-11-01', description: 'Alquiler', categoryId: 'exp-vivienda', recurring: true, currency: 'UYU', originalAmount: 3510000, rate: 39 }),
+      op({ amount: 50, date: '2026-11-03', description: 'Super', categoryId: 'exp-alimentos' }),
     ];
-    expect(projectMonth(two, '2026-12', '2026-12-05', 0).pending).toHaveLength(1);
+    const list = deriveFixedExpenses(marked, 'USD');
+    expect(list.map((f) => [f.description, f.categoryId, f.currency, f.reminderDay])).toEqual([
+      ['UTE noviembre', 'exp-servicios', 'USD', 15],
+      ['Alquiler', 'exp-vivienda', 'UYU', undefined],
+    ]);
   });
 
   it('saldo de cierre', () => {
@@ -242,6 +254,7 @@ describe('importación / exportación', () => {
     monthBalances: [{ month: '2026-12', openingBalance: 100 }],
     savingsAccounts: [{ id: 'acc1', bank: 'BROU', currency: 'USD', archived: false, createdAt: '2026-01-01T00:00:00Z' }],
     savingsSnapshots: [{ id: '2026-12:acc1', accountId: 'acc1', month: '2026-12', amount: 500000 }],
+    fixedExpenses: [{ id: 'f1', description: 'UTE', categoryId: 'exp-servicios', currency: 'USD', reminderDay: 15, active: true, createdAt: '2026-01-01T00:00:00Z' }],
     settings: DEFAULT_SETTINGS,
   };
 

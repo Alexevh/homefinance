@@ -95,3 +95,58 @@ describe('fecha de pago (persistencia)', () => {
     expect(ops[0].chargeDate).toBeUndefined();
   });
 });
+
+describe('gastos fijos (persistencia)', () => {
+  it('ABM, alta automática desde la casilla y baja sin perder los pagos', async () => {
+    const s = useFinanceStore.getState();
+    const before = useFinanceStore.getState().fixedExpenses.length;
+    // la casilla "Gasto fijo" crea el gasto fijo con su recordatorio
+    const pay = await s.saveOperation({ type: 'expense', description: 'OSE', amount: 2500, categoryId: 'exp-servicios', date: '2026-12-04', recurring: true, reminderDay: 20 });
+    let list = useFinanceStore.getState().fixedExpenses;
+    expect(list).toHaveLength(before + 1);
+    const ose = list.find((f) => f.description === 'OSE')!;
+    expect(ose).toMatchObject({ categoryId: 'exp-servicios', reminderDay: 20, active: true });
+    // un segundo pago no lo duplica
+    await s.saveOperation({ type: 'expense', description: 'OSE enero', amount: 2600, categoryId: 'exp-servicios', date: '2027-01-04', recurring: true, reminderDay: 20 });
+    expect(useFinanceStore.getState().fixedExpenses).toHaveLength(before + 1);
+    // edición y pausa
+    await s.saveFixedExpense({ ...ose, reminderDay: 18, active: false });
+    expect((await loadAll()).fixedExpenses.find((f) => f.id === ose.id)).toMatchObject({ reminderDay: 18, active: false });
+    // baja: el gasto fijo se elimina y sus pagos quedan como gastos normales
+    await s.deleteFixedExpense(ose.id);
+    const reloaded = await loadAll();
+    expect(reloaded.fixedExpenses.find((f) => f.id === ose.id)).toBeUndefined();
+    const op = reloaded.operations.find((o) => o.id === pay.id)!;
+    expect(op.amount).toBe(2500);
+    expect(op.recurring).toBeUndefined();
+    list = reloaded.fixedExpenses;
+    expect(list).toHaveLength(before);
+  });
+});
+
+describe('compatibilidad: datos de la versión anterior', () => {
+  it('al abrir, arma una sola vez la lista de gastos fijos desde los movimientos marcados', async () => {
+    // Simula la base de la versión anterior: movimientos marcados como fijos, sin lista de gastos fijos.
+    await db.fixedExpenses.clear();
+    const meta = await db.meta.get('meta');
+    await db.meta.put({ ...meta!, fixedMigrated: false });
+    const base = { type: 'expense' as const, amount: 100, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' };
+    await db.operations.bulkPut([
+      { ...base, id: 'old-ute-1', description: 'UTE noviembre', categoryId: 'exp-servicios', date: '2026-11-08', recurring: true, reminderDay: 15 },
+      { ...base, id: 'old-ute-2', description: 'UTE octubre', categoryId: 'exp-servicios', date: '2026-10-08', recurring: true },
+      { ...base, id: 'old-alq', description: 'Alquiler', categoryId: 'exp-vivienda', date: '2026-11-01', recurring: true },
+    ]);
+    const before = (await db.operations.toArray()).find((o) => o.id === 'old-ute-1');
+    let data = await loadAll();
+    const names = data.fixedExpenses.map((f) => f.description).sort();
+    expect(names).toContain('Alquiler');
+    expect(data.fixedExpenses.filter((f) => f.categoryId === 'exp-servicios' && /^UTE/.test(f.description))).toHaveLength(1);
+    expect(data.fixedExpenses.find((f) => /^UTE/.test(f.description))?.reminderDay).toBe(15);
+    // los movimientos no se modifican
+    expect(data.operations.find((o) => o.id === 'old-ute-1')).toEqual(before);
+    // no se vuelve a generar (p. ej. si el usuario elimina uno)
+    await db.fixedExpenses.clear();
+    data = await loadAll();
+    expect(data.fixedExpenses).toHaveLength(0);
+  });
+});

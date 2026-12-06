@@ -32,7 +32,7 @@ describe('fecha de pago (compras con tarjeta pagadas el mes siguiente)', () => {
   });
 
   it('se conserva al exportar e importar', () => {
-    const data = { categories: defaultCategories(), operations: ops, budgets: [], monthBalances: [], savingsAccounts: [], savingsSnapshots: [], settings: DEFAULT_SETTINGS };
+    const data = { categories: defaultCategories(), operations: ops, budgets: [], monthBalances: [], savingsAccounts: [], savingsSnapshots: [], fixedExpenses: [], settings: DEFAULT_SETTINGS };
     const res = parseImport(JSON.stringify(buildExport(data)));
     expect(res.ok && res.data.operations[0].chargeDate).toBe('2026-12-05');
   });

@@ -4,7 +4,7 @@ import { CategoryDeltaCard } from '../components/CategoryDeltaCard';
 import { CategoryDonut } from '../components/charts';
 import { IconAlert, IconBell, IconCheckCircle, IconPlus } from '../components/Icons';
 import { OperationList } from '../components/OperationList';
-import { PaymentRemindersCard } from '../components/PaymentReminders';
+import { PaymentRemindersCard, lastAmountText, payPreset } from '../components/PaymentReminders';
 import { SavingsCard } from '../components/SavingsCard';
 import { AmountInput, Empty, Modal, MonthPicker } from '../components/ui';
 import {
@@ -22,11 +22,13 @@ import {
   type MonthSummary,
   type FixedVariableSplit,
   type PaymentReminder,
+  type PendingFixed,
+  opDate,
   type Projection,
 } from '../domain/analytics';
 import { addMonths, currentMonth, formatMonth, formatShortDate, isValidMonth, monthOf, todayISO } from '../domain/dates';
-import { formatMoney, formatMoneyIn, formatPercent, getPrimaryCurrency } from '../domain/money';
-import type { Cents, MonthKey, Operation } from '../domain/types';
+import { formatMoney, formatPercent, getPrimaryCurrency } from '../domain/money';
+import type { Cents, MonthKey } from '../domain/types';
 import { useFinanceStore } from '../store/useFinanceStore';
 
 export function DashboardPage() {
@@ -40,18 +42,22 @@ export function DashboardPage() {
   const balances = useFinanceStore((s) => s.monthBalances);
   const budgets = useFinanceStore((s) => s.budgets);
   const openQuickAdd = useFinanceStore((s) => s.openQuickAdd);
+  const fixedExpenses = useFinanceStore((s) => s.fixedExpenses);
   const navigate = useNavigate();
   const today = todayISO();
 
   const summary = useMemo(() => monthSummary(operations, balances, month, today), [operations, balances, month, today]);
   const monthOps = useMemo(() => operationsInMonth(operations, month), [operations, month]);
   const byCategory = useMemo(() => totalsByCategory(monthOps, categories, 'expense'), [monthOps, categories]);
-  const split = useMemo(() => fixedVariableSplit(operations, month), [operations, month]);
+  const split = useMemo(() => fixedVariableSplit(operations, fixedExpenses, month), [operations, fixedExpenses, month]);
   // Pagos pendientes: solo si hay recordatorios configurados y el mes no está cerrado.
-  const remindersConfigured = useMemo(() => hasPaymentReminders(operations), [operations]);
+  const remindersConfigured = useMemo(() => hasPaymentReminders(fixedExpenses), [fixedExpenses]);
   const showReminders = remindersConfigured && month >= monthOf(today);
-  const reminders = useMemo(() => paymentReminders(operations, month, today), [operations, month, today]);
-  const projection = useMemo(() => projectMonth(operations, month, today, summary.funds), [operations, month, today, summary.funds]);
+  const reminders = useMemo(() => paymentReminders(operations, fixedExpenses, month, today), [operations, fixedExpenses, month, today]);
+  const projection = useMemo(
+    () => projectMonth(operations, month, today, summary.funds, fixedExpenses),
+    [operations, month, today, summary.funds, fixedExpenses],
+  );
   const recent = useMemo(() => sortByDateDesc(monthOps).slice(0, 8), [monthOps]);
   const isCurrent = month === monthOf(today);
 
@@ -175,7 +181,7 @@ function KpiRow({
 
 /** Indicador "Por pagar": total estimado de pagos pendientes con recordatorio, vencidos y el próximo. */
 function PendingPaymentsKpi({ reminders, configured }: { reminders: PaymentReminder[]; configured: boolean }) {
-  const total = reminders.reduce((s, r) => s + r.op.amount, 0);
+  const total = reminders.reduce((s, r) => s + r.item.estimate, 0);
   const overdue = reminders.filter((r) => r.status === 'overdue').length;
   const next = reminders.find((r) => r.status !== 'overdue');
   const goToList = () => document.getElementById('pagos-pendientes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -194,7 +200,9 @@ function PendingPaymentsKpi({ reminders, configured }: { reminders: PaymentRemin
       {!configured ? (
         <>
           <div className="kpi-value muted">—</div>
-          <div className="kpi-sub">Activá “Recordarme el pago” en tus gastos fijos</div>
+          <div className="kpi-sub">
+            Configurá el día límite en <Link to="/fijos" onClick={(e) => e.stopPropagation()}>Gastos fijos</Link>
+          </div>
         </>
       ) : reminders.length === 0 ? (
         <>
@@ -209,7 +217,7 @@ function PendingPaymentsKpi({ reminders, configured }: { reminders: PaymentRemin
           <div className="kpi-sub">
             {reminders.length} {reminders.length === 1 ? 'pago' : 'pagos'}
             {overdue > 0 && <span className="negative"> · {overdue} vencido{overdue > 1 ? 's' : ''}</span>}
-            {next && ` · próximo: ${next.op.description} el ${formatShortDate(next.dueDate)}`}
+            {next && ` · próximo: ${next.item.fixed.description} el ${formatShortDate(next.dueDate)}`}
           </div>
         </>
       )}
@@ -229,9 +237,9 @@ function ProjectionCard({ projection: p, funds, split }: { projection: Projectio
       {p.status === 'future' && <Empty>Este mes aún no comenzó.</Empty>}
       {p.status === 'nodata' && (
         <>
-          <Empty>
-            Para proyectar el cierre, marcá tus gastos fijos (UTE, alquiler, gastos comunes…) con la casilla “Gasto fijo” al
-            registrarlos. Desde el mes siguiente vas a ver cuáles te faltan pagar y cuánto suman.
+          <Empty action={<Link to="/fijos" className="btn btn-sm">Definir gastos fijos</Link>}>
+            Para proyectar el cierre, cargá tus gastos fijos (UTE, alquiler, gastos comunes…): vas a ver cuáles te faltan
+            pagar este mes y cuánto suman.
           </Empty>
           <ProjectionStats p={p} funds={funds} />
           {p.dailyAllowance != null && (
@@ -242,7 +250,7 @@ function ProjectionCard({ projection: p, funds, split }: { projection: Projectio
         </>
       )}
       {(p.status === 'live' || p.status === 'closed') && p.projected != null && (
-        <ProjectionBody p={p} projected={p.projected} funds={funds} prevName={prevName} />
+        <ProjectionBody p={p} projected={p.projected} funds={funds} />
       )}
       {p.status !== 'future' && <FixedVariableBlock split={split} prevName={prevName} closed={p.status === 'closed'} />}
     </div>
@@ -304,7 +312,7 @@ function FixedVariableBlock({ split: s, prevName, closed }: { split: FixedVariab
   );
 }
 
-function ProjectionBody({ p, projected, funds, prevName }: { p: Projection; projected: Cents; funds: Cents; prevName: string }) {
+function ProjectionBody({ p, projected, funds }: { p: Projection; projected: Cents; funds: Cents }) {
   const categories = useFinanceStore((s) => s.categories);
   const openQuickAdd = useFinanceStore((s) => s.openQuickAdd);
   const live = p.status === 'live';
@@ -312,14 +320,9 @@ function ProjectionBody({ p, projected, funds, prevName }: { p: Projection; proj
   const over = funds > 0 && projected > funds;
   const catName = (id: string) => categories.find((c) => c.id === id)?.name ?? '';
 
-  function register(o: Operation) {
-    const last = o.currency && o.originalAmount != null ? formatMoneyIn(o.originalAmount, o.currency) : formatMoney(o.amount);
-    openQuickAdd({
-      // El importe queda vacío: el gasto es fijo, pero el monto puede variar de un mes a otro.
-      preset: { type: 'expense', description: o.description, categoryId: o.categoryId, recurring: true, reminderDay: o.reminderDay, date: todayISO() },
-      presetCurrency: o.currency,
-      hint: `En ${prevName} fueron ${last}.`,
-    });
+  function register(p: PendingFixed) {
+    // El importe queda vacío: el gasto es fijo, pero el monto puede variar de un mes a otro.
+    openQuickAdd(payPreset(p, p.last ? formatShortDate(opDate(p.last)) : ''));
   }
 
   return (
@@ -339,8 +342,8 @@ function ProjectionBody({ p, projected, funds, prevName }: { p: Projection; proj
       {live && (
         <>
           <p className="small" style={{ marginTop: 12, color: 'var(--text-2)' }}>
-            Lo gastado hasta hoy más los gastos fijos de {prevName} que todavía no registraste este mes
-            {p.pending.length ? ` (≈ ${formatMoney(p.pendingTotal)}, con los importes del mes pasado)` : ''}.{' '}
+            Lo gastado hasta hoy más los gastos fijos que todavía no registraste este mes
+            {p.pending.length ? ` (≈ ${formatMoney(p.pendingTotal)}, con el importe de su último pago)` : ''}.{' '}
             {funds > 0 &&
               (over ? (
                 <span className="negative">Superarías tus fondos por {formatMoney(projected - funds)}.</span>
@@ -355,22 +358,20 @@ function ProjectionBody({ p, projected, funds, prevName }: { p: Projection; proj
             <>
               <h3 style={{ margin: '14px 0 4px' }}>Gastos fijos pendientes</h3>
               <ul className="op-list">
-                {p.pending.map((o) => (
-                  <li key={o.id} className="op-item" style={{ gridTemplateColumns: '1fr auto auto' }}>
+                {p.pending.map((pf) => (
+                  <li key={pf.fixed.id} className="op-item" style={{ gridTemplateColumns: '1fr auto auto' }}>
                     <div className="op-main">
-                      <div className="op-desc">{o.description}</div>
-                      <div className="op-meta">{catName(o.categoryId)} · mes pasado</div>
+                      <div className="op-desc">{pf.fixed.description}</div>
+                      <div className="op-meta">{catName(pf.fixed.categoryId)}{pf.last ? ` · último pago ${formatShortDate(opDate(pf.last))}` : ' · sin pagos registrados'}</div>
                     </div>
-                    <span className="op-amount muted" style={{ fontWeight: 500 }}>
-                      ≈ {o.currency && o.originalAmount != null ? formatMoneyIn(o.originalAmount, o.currency) : formatMoney(o.amount)}
-                    </span>
-                    <button className="btn btn-sm" onClick={() => register(o)}>Registrar</button>
+                    <span className="op-amount muted" style={{ fontWeight: 500 }}>{lastAmountText(pf) ? `≈ ${lastAmountText(pf)}` : '—'}</span>
+                    <button className="btn btn-sm" onClick={() => register(pf)}>Registrar</button>
                   </li>
                 ))}
               </ul>
             </>
           ) : (
-            <p className="small positive" style={{ marginTop: 8 }}>Ya registraste todos los gastos fijos del mes pasado.</p>
+            <p className="small positive" style={{ marginTop: 8 }}>Ya registraste todos tus gastos fijos de este mes.</p>
           )}
         </>
       )}

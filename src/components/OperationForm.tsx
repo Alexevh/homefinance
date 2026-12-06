@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { isValidISODate, todayISO } from '../domain/dates';
+import { matchesFixed, sameRecurring } from '../domain/analytics';
 import { convertToPrimary, formatRate, parseRate, quotePair, rateToInput } from '../domain/fx';
 import { formatMoney, formatMoneyIn } from '../domain/money';
 import type { Cents, OperationType } from '../domain/types';
@@ -32,6 +33,9 @@ function OperationForm() {
   const close = useFinanceStore((s) => s.closeQuickAdd);
   const toast = useFinanceStore((s) => s.toast);
   const settings = useFinanceStore((s) => s.settings);
+  const fixedExpenses = useFinanceStore((s) => s.fixedExpenses);
+  // Gasto fijo al que corresponde la operación editada (si hay).
+  const editingFixed = editing ? fixedExpenses.find((f) => matchesFixed(f, editing)) : undefined;
   const primary = settings.currency;
 
   // Monedas disponibles: principal + secundaria (si está habilitada) + la de la operación editada.
@@ -60,9 +64,9 @@ function OperationForm() {
   const [showNotes, setShowNotes] = useState(!!editing?.notes);
   const [chargeDate, setChargeDate] = useState(editing?.chargeDate ?? '');
   const [showCharge, setShowCharge] = useState(!!editing?.chargeDate);
-  const [recurring, setRecurring] = useState(editing?.recurring ?? preset?.recurring ?? false);
+  const [recurring, setRecurring] = useState(editing ? !!editing.recurring || !!editingFixed : preset?.recurring ?? false);
   const [recurringTouched, setRecurringTouched] = useState(!!editing || preset?.recurring != null);
-  const initialReminder = editing?.reminderDay ?? preset?.reminderDay;
+  const initialReminder = editingFixed?.reminderDay ?? editing?.reminderDay ?? preset?.reminderDay;
   const [remind, setRemind] = useState(!!initialReminder);
   const [reminderDay, setReminderDay] = useState(initialReminder ?? Number((preset?.date ?? editing?.date ?? todayISO()).slice(8, 10)));
 
@@ -97,15 +101,15 @@ function OperationForm() {
   function onDescription(v: string) {
     setDescription(v);
     const s = suggestions.get(v.trim());
-    if (s && !effectiveCategory && categories.some((c) => c.id === s.categoryId && !c.archived)) setCategoryId(s.categoryId);
-    // Si ese gasto ya se marcó como fijo antes, se sugiere marcarlo de nuevo.
-    if (s && !recurringTouched) {
-      setRecurring(s.recurring);
-      // También se sugiere el recordatorio de pago que tenía.
-      if (s.reminderDay) {
-        setRemind(true);
-        setReminderDay(s.reminderDay);
-      }
+    // Si la descripción corresponde a un gasto fijo, se sugiere su categoría, la casilla y el recordatorio.
+    const fixed = type === 'expense' && v.trim() ? fixedExpenses.find((f) => f.active && sameRecurring(f, { categoryId: f.categoryId, description: v })) : undefined;
+    const suggestedCat = fixed?.categoryId ?? s?.categoryId;
+    if (suggestedCat && !effectiveCategory && categories.some((c) => c.id === suggestedCat && !c.archived)) setCategoryId(suggestedCat);
+    if (!recurringTouched && (fixed || s)) {
+      setRecurring(!!fixed || !!s?.recurring);
+      const day = fixed?.reminderDay ?? s?.reminderDay;
+      setRemind(!!day);
+      if (day) setReminderDay(day);
     }
   }
 

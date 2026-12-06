@@ -6,6 +6,7 @@ import { CategoriesPage } from './pages/CategoriesPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { ImportPage } from './pages/ImportPage';
+import { FixedExpensesPage } from './pages/FixedExpensesPage';
 import { OperationsPage } from './pages/OperationsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { useFinanceStore } from './store/useFinanceStore';
@@ -45,6 +46,7 @@ export default function App() {
           <Route path="importar" element={<ImportPage />} />
           <Route path="historial" element={<HistoryPage />} />
           <Route path="presupuestos" element={<BudgetsPage />} />
+          <Route path="fijos" element={<FixedExpensesPage />} />
           <Route path="categorias" element={<CategoriesPage />} />
           <Route path="ajustes" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

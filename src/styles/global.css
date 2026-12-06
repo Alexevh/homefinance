@@ -498,7 +498,7 @@ table.table.small { font-size: 0.8rem; }
     z-index: 40;
     padding-bottom: env(safe-area-inset-bottom);
   }
-  .bottom-nav .nav-link { flex: 1; flex-direction: column; gap: 2px; font-size: 0.68rem; padding: 8px 2px; border-radius: 0; text-align: center; }
+  .bottom-nav .nav-link { flex: 1; flex-direction: column; gap: 2px; font-size: 0.64rem; padding: 8px 1px; border-radius: 0; text-align: center; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bottom-nav .nav-link.active { background: transparent; }
   .fab {
     display: grid;
@@ -588,3 +588,17 @@ table.table.small { font-size: 0.8rem; }
 .kpi-pay.clickable { cursor: pointer; }
 .kpi-pay.clickable:hover { border-color: var(--primary); }
 .kpi-pay .kpi-sub { white-space: normal; }
+
+/* ---------- Gastos fijos ---------- */
+.fixed-list { list-style: none; margin: 0; padding: 0; }
+.fixed-item { display: grid; grid-template-columns: 44px 1fr auto auto; align-items: center; gap: 14px; padding: 12px 4px; border-bottom: 1px solid var(--border); }
+.fixed-item:last-child { border-bottom: none; }
+.fixed-item.paused { opacity: 0.6; }
+.fixed-main { min-width: 0; }
+.fixed-status { justify-self: end; }
+.fixed-actions { display: flex; align-items: center; gap: 4px; }
+.fixed-resume { grid-column: 2 / -1; justify-self: start; padding-left: 0; }
+@media (max-width: 760px) {
+  .fixed-item { grid-template-columns: 44px 1fr; }
+  .fixed-status, .fixed-actions { grid-column: 2; justify-self: start; }
+}

@@ -3,7 +3,8 @@
  * Es la única parte de la app que conoce el almacenamiento.
  */
 import Dexie, { type Table } from 'dexie';
-import type { AppData, Budget, Category, MonthBalance, Operation, SavingsAccount, SavingsSnapshot, Settings } from '../domain/types';
+import type { AppData, Budget, Category, FixedExpense, MonthBalance, Operation, SavingsAccount, SavingsSnapshot, Settings } from '../domain/types';
+import { deriveFixedExpenses } from '../domain/analytics';
 import { DEFAULT_SETTINGS, normalizeSettings } from '../domain/types';
 import { ADDED_DEFAULTS, DEFAULTS_VERSION, defaultCategories } from '../domain/defaults';
 import { EMPTY_BACKUP_META, type BackupMeta } from '../domain/backup';
@@ -17,6 +18,8 @@ interface MetaRow extends Partial<BackupMeta> {
   key: 'meta';
   /** Versión de las categorías precargadas ya aplicada. */
   defaultsVersion: number;
+  /** Se generó la lista de gastos fijos a partir de los movimientos marcados como fijos. */
+  fixedMigrated?: boolean;
 }
 
 class FinanceDB extends Dexie {
@@ -28,6 +31,7 @@ class FinanceDB extends Dexie {
   meta!: Table<MetaRow, string>;
   savingsAccounts!: Table<SavingsAccount, string>;
   savingsSnapshots!: Table<SavingsSnapshot, string>;
+  fixedExpenses!: Table<FixedExpense, string>;
 
   constructor() {
     super('homefinance');
@@ -40,6 +44,7 @@ class FinanceDB extends Dexie {
     });
     this.version(2).stores({ meta: 'key' });
     this.version(3).stores({ savingsAccounts: 'id', savingsSnapshots: 'id, accountId, month' });
+    this.version(4).stores({ fixedExpenses: 'id' });
   }
 }
 
@@ -47,7 +52,7 @@ export const db = new FinanceDB();
 
 /** Carga todo. En el primer uso siembra las categorías iniciales. */
 export async function loadAll(): Promise<AppData> {
-  return db.transaction('rw', [db.categories, db.operations, db.budgets, db.monthBalances, db.settings, db.meta, db.savingsAccounts, db.savingsSnapshots], async () => {
+  return db.transaction('rw', [db.categories, db.operations, db.budgets, db.monthBalances, db.settings, db.meta, db.savingsAccounts, db.savingsSnapshots, db.fixedExpenses], async () => {
     let settingsRow = await db.settings.get('settings');
     if (!settingsRow) {
       settingsRow = { key: 'settings', ...DEFAULT_SETTINGS };
@@ -55,16 +60,18 @@ export async function loadAll(): Promise<AppData> {
       if ((await db.categories.count()) === 0) await db.categories.bulkPut(defaultCategories());
     }
     await applyNewDefaults();
-    const [categories, operations, budgets, monthBalances, savingsAccounts, savingsSnapshots] = await Promise.all([
+    await migrateFixedExpenses(normalizeSettings(settingsRow).currency);
+    const [categories, operations, budgets, monthBalances, savingsAccounts, savingsSnapshots, fixedExpenses] = await Promise.all([
       db.categories.toArray(),
       db.operations.toArray(),
       db.budgets.toArray(),
       db.monthBalances.toArray(),
       db.savingsAccounts.toArray(),
       db.savingsSnapshots.toArray(),
+      db.fixedExpenses.toArray(),
     ]);
     const { key: _key, ...stored } = settingsRow;
-    return { categories, operations, budgets, monthBalances, savingsAccounts, savingsSnapshots, settings: normalizeSettings(stored) };
+    return { categories, operations, budgets, monthBalances, savingsAccounts, savingsSnapshots, fixedExpenses, settings: normalizeSettings(stored) };
   });
 }
 
@@ -84,6 +91,20 @@ async function applyNewDefaults() {
     .filter((d) => !existing.some((c) => c.id === d.id || (c.type === d.type && c.name.trim().toLowerCase() === d.name.toLowerCase())));
   if (toAdd.length) await db.categories.bulkPut(toAdd);
   await db.meta.put({ ...(meta ?? {}), key: 'meta', defaultsVersion: DEFAULTS_VERSION });
+}
+
+/**
+ * Una sola vez: crea la lista de gastos fijos a partir de los movimientos marcados como fijos
+ * en versiones anteriores (los movimientos no se modifican).
+ */
+async function migrateFixedExpenses(primary: string) {
+  const meta = await db.meta.get('meta');
+  if (meta?.fixedMigrated) return;
+  if ((await db.fixedExpenses.count()) === 0) {
+    const derived = deriveFixedExpenses(await db.operations.toArray(), primary);
+    if (derived.length) await db.fixedExpenses.bulkPut(derived);
+  }
+  await db.meta.put({ defaultsVersion: DEFAULTS_VERSION, ...(meta ?? {}), key: 'meta', fixedMigrated: true });
 }
 
 export async function getBackupMeta(): Promise<BackupMeta> {
@@ -115,12 +136,14 @@ export const repo = {
   deleteSavingsAccount: (id: string) => db.savingsAccounts.delete(id),
   putSavingsSnapshots: (s: SavingsSnapshot[]) => db.savingsSnapshots.bulkPut(s),
   deleteSavingsSnapshots: (ids: string[]) => db.savingsSnapshots.bulkDelete(ids),
+  putFixedExpense: (f: FixedExpense) => db.fixedExpenses.put(f),
+  deleteFixedExpense: (id: string) => db.fixedExpenses.delete(id),
   deleteMonthBalance: (month: string) => db.monthBalances.delete(month),
   putSettings: (s: Settings) => db.settings.put({ key: 'settings', ...s }),
 
   /** Reemplaza todo el contenido de forma atómica. */
   async replaceAll(data: AppData) {
-    await db.transaction('rw', [db.categories, db.operations, db.budgets, db.monthBalances, db.settings, db.savingsAccounts, db.savingsSnapshots], async () => {
+    await db.transaction('rw', [db.categories, db.operations, db.budgets, db.monthBalances, db.settings, db.savingsAccounts, db.savingsSnapshots, db.fixedExpenses], async () => {
       await Promise.all([
         db.categories.clear(),
         db.operations.clear(),
@@ -128,9 +151,11 @@ export const repo = {
         db.monthBalances.clear(),
         db.savingsAccounts.clear(),
         db.savingsSnapshots.clear(),
+        db.fixedExpenses.clear(),
       ]);
       await db.savingsAccounts.bulkPut(data.savingsAccounts);
       await db.savingsSnapshots.bulkPut(data.savingsSnapshots);
+      await db.fixedExpenses.bulkPut(data.fixedExpenses);
       await db.categories.bulkPut(data.categories);
       await db.operations.bulkPut(data.operations);
       await db.budgets.bulkPut(data.budgets);
