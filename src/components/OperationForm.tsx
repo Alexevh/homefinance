@@ -50,7 +50,12 @@ function OperationForm() {
     return r ? rateToInput(r) : '';
   });
   const isForeign = currency !== primary;
-  const [strong, weak] = quotePair(currency, primary);
+  const secondary = settings.secondaryCurrency;
+  // Operación en la moneda principal pagada desde una cuenta en la secundaria: guarda la cotización del día.
+  const canAddRate = settings.multiCurrency || (editing?.currency === primary && editing.rate != null);
+  const [withRate, setWithRate] = useState(editing?.currency === primary && editing.rate != null);
+  const showRate = isForeign || (withRate && canAddRate);
+  const [strong, weak] = isForeign ? quotePair(currency, primary) : quotePair(primary, secondary);
 
   const [type, setType] = useState<OperationType>(editing?.type ?? preset?.type ?? 'expense');
   const [amount, setAmount] = useState<Cents | null>(editing?.originalAmount ?? editing?.amount ?? preset?.amount ?? null);
@@ -122,7 +127,7 @@ function OperationForm() {
     else if (amount <= 0) e.amount = 'El importe debe ser mayor que cero.';
     if (!description.trim()) e.description = 'Ingresá una descripción.';
     else if (description.trim().length > 200) e.description = 'Máximo 200 caracteres.';
-    if (isForeign && rate == null) e.rate = rateRaw.trim() ? 'Tipo de cambio inválido. Ej.: 40,25' : 'Ingresá el tipo de cambio.';
+    if (showRate && rate == null) e.rate = rateRaw.trim() ? 'Tipo de cambio inválido. Ej.: 40,25' : 'Ingresá el tipo de cambio.';
     if (!effectiveCategory) e.categoryId = 'Elegí una categoría.';
     if (!isValidISODate(date)) e.date = 'Fecha inválida.';
     if (showCharge && chargeDate && !isValidISODate(chargeDate)) e.chargeDate = 'Fecha inválida.';
@@ -136,7 +141,7 @@ function OperationForm() {
     if (Object.keys(e).length) return;
     setSaving(true);
     try {
-      const fx = isForeign ? { currency, originalAmount: amount!, rate: rate! } : undefined;
+      const fx = showRate ? { currency, originalAmount: amount!, rate: rate! } : undefined;
       const converted = fx ? convertToPrimary(fx.originalAmount, currency, primary, fx.rate) : amount!;
       await saveOperation({
         id: editing?.id,
@@ -153,7 +158,7 @@ function OperationForm() {
         reminderDay: type === 'expense' && recurring && remind ? reminderDay : undefined,
         notes,
       });
-      const shown = fx ? `${formatMoneyIn(amount!, currency)} (≈ ${formatMoney(converted)})` : formatMoney(amount!);
+      const shown = isForeign ? `${formatMoneyIn(amount!, currency)} (≈ ${formatMoney(converted)})` : formatMoney(amount!);
       toast(editing ? 'Operación actualizada' : `${type === 'expense' ? 'Gasto' : 'Ingreso'} de ${shown} registrado`);
       if (addAnother) {
         setAmount(null);
@@ -247,9 +252,16 @@ function OperationForm() {
             />
             {errors.amount ? <span className="field-error">{errors.amount}</span> : hint && <span className="small muted">{hint}</span>}
           </div>
-          {isForeign && (
+          {showRate && (
             <div className="field full">
-              <label htmlFor="op-rate">Tipo de cambio</label>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <label htmlFor="op-rate">{isForeign ? 'Tipo de cambio' : `Tipo de cambio (pagado con ${secondary})`}</label>
+                {!isForeign && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setWithRate(false); setErrors((er) => ({ ...er, rate: undefined })); }}>
+                    Quitar
+                  </button>
+                )}
+              </div>
               <div className="row" style={{ flexWrap: 'nowrap' }}>
                 <span className="small" style={{ whiteSpace: 'nowrap', color: 'var(--text-2)' }}>1 {strong} =</span>
                 <input
@@ -270,7 +282,7 @@ function OperationForm() {
                 <span className="spacer" />
                 {amount != null && rate != null && (
                   <span className="small" style={{ whiteSpace: 'nowrap' }}>
-                    ≈ <strong>{formatMoney(convertToPrimary(amount, currency, primary, rate))}</strong>
+                    ≈ <strong>{isForeign ? formatMoney(convertToPrimary(amount, currency, primary, rate)) : formatMoneyIn(convertToPrimary(amount, primary, secondary, rate), secondary)}</strong>
                   </span>
                 )}
               </div>
@@ -278,7 +290,7 @@ function OperationForm() {
                 <span className="field-error">{errors.rate}</span>
               ) : (
                 <span className="small muted">
-                  Usá la cotización a la que cambiaste.{settings.lastRate && !editing ? ` Último usado: ${formatRate(settings.lastRate)}.` : ''}
+                  {isForeign ? 'Usá la cotización a la que cambiaste.' : `Cotización del día en que lo pagaste desde la cuenta en ${secondary}.`}{settings.lastRate && !editing ? ` Último usado: ${formatRate(settings.lastRate)}.` : ''}
                 </span>
               )}
             </div>
@@ -419,6 +431,19 @@ function OperationForm() {
             </div>
           )}
           <div className="field full row" style={{ gap: 4 }}>
+            {!isForeign && !showRate && settings.multiCurrency && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ paddingLeft: 0 }}
+                onClick={() => {
+                  setWithRate(true);
+                  setTimeout(() => document.getElementById('op-rate')?.focus());
+                }}
+              >
+                + Lo pagué con {secondary} (tipo de cambio)
+              </button>
+            )}
             {!showCharge && !unpaid && (
               <button type="button" className="btn btn-ghost btn-sm" style={{ paddingLeft: 0 }} onClick={() => setShowCharge(true)}>
                 + Se paga en otra fecha

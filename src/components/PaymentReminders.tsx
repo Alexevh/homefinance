@@ -1,6 +1,7 @@
 import { useMemo, useState, type ComponentType, type SVGProps } from 'react';
 import { paymentReminders, type PaymentReminder, type PendingFixed } from '../domain/analytics';
 import { formatShortDate, formatMonth, isValidISODate, todayISO } from '../domain/dates';
+import { convertToPrimary, formatRate, parseRate, quotePair, rateToInput } from '../domain/fx';
 import { formatMoney, formatMoneyIn } from '../domain/money';
 import type { Category, MonthKey, Operation } from '../domain/types';
 import { useFinanceStore } from '../store/useFinanceStore';
@@ -177,8 +178,20 @@ export function MarkPaidDialog({ op, onClose }: { op: Operation; onClose: () => 
   const markPaid = useFinanceStore((s) => s.markPaid);
   const toast = useFinanceStore((s) => s.toast);
   const [date, setDate] = useState(todayISO());
-  const primary = useFinanceStore((s) => s.settings.currency);
+  const settings = useFinanceStore((s) => s.settings);
+  const primary = settings.currency;
+  const secondary = settings.secondaryCurrency;
   const currency = op.currency ?? primary;
+  const isForeign = currency !== primary;
+  // Cotización del día del pago: obligatoria en moneda secundaria; opcional si se pagó en la principal desde una cuenta en la secundaria.
+  const [withRate, setWithRate] = useState(isForeign || op.rate != null);
+  const [rate, setRate] = useState<number | null>(op.rate ?? settings.lastRate);
+  const [rateRaw, setRateRaw] = useState(() => {
+    const r = op.rate ?? settings.lastRate;
+    return r ? rateToInput(r) : '';
+  });
+  const [strong, weak] = isForeign ? quotePair(currency, primary) : quotePair(primary, secondary);
+  const invalidRate = withRate && rate == null;
   const registered = op.currency && op.originalAmount != null ? op.originalAmount : op.amount;
   const [paidAmount, setPaidAmount] = useState<number | null>(registered);
   const [rawAmount, setRawAmount] = useState('');
@@ -194,9 +207,9 @@ export function MarkPaidDialog({ op, onClose }: { op: Operation; onClose: () => 
           <button className="btn" onClick={onClose}>Cancelar</button>
           <button
             className="btn btn-primary"
-            disabled={!isValidISODate(date) || invalidAmount}
+            disabled={!isValidISODate(date) || invalidAmount || invalidRate}
             onClick={async () => {
-              await markPaid(op.id, date, paidAmount !== registered ? paidAmount! : undefined);
+              await markPaid(op.id, date, paidAmount !== registered ? paidAmount! : undefined, withRate ? rate! : undefined);
               toast(`"${op.description}" marcado como pagado`);
               onClose();
             }}
@@ -230,9 +243,49 @@ export function MarkPaidDialog({ op, onClose }: { op: Operation; onClose: () => 
             <input id="paid-date" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
           </div>
         </div>
-        <p className="small muted">
-          El gasto pasa a contarse en la fecha de pago.{op.currency && op.currency !== primary && op.rate ? ` Se convierte con la cotización registrada (${op.rate}).` : ''}
-        </p>
+        {withRate ? (
+          <div className="field">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <label htmlFor="paid-rate">{isForeign ? 'Tipo de cambio del día del pago' : `Tipo de cambio (pagado con ${secondary})`}</label>
+              {!isForeign && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setWithRate(false)}>
+                  Quitar
+                </button>
+              )}
+            </div>
+            <div className="row" style={{ flexWrap: 'nowrap' }}>
+              <span className="small" style={{ whiteSpace: 'nowrap', color: 'var(--text-2)' }}>1 {strong} =</span>
+              <input
+                id="paid-rate"
+                className={`input${invalidRate && rateRaw.trim() ? ' invalid' : ''}`}
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="40,00"
+                value={rateRaw}
+                style={{ maxWidth: 120, textAlign: 'right' }}
+                onChange={(e) => {
+                  setRateRaw(e.target.value);
+                  setRate(parseRate(e.target.value));
+                }}
+              />
+              <span className="small" style={{ color: 'var(--text-2)' }}>{weak}</span>
+              <span className="spacer" />
+              {paidAmount != null && paidAmount > 0 && rate != null && (
+                <span className="small" style={{ whiteSpace: 'nowrap' }}>
+                  ≈ <strong>{isForeign ? formatMoney(convertToPrimary(paidAmount, currency, primary, rate)) : formatMoneyIn(convertToPrimary(paidAmount, primary, secondary, rate), secondary)}</strong>
+                </span>
+              )}
+            </div>
+            {op.rate != null && <span className="small muted">Registrado con {formatRate(op.rate)}. Cambialo si el día del pago fue otro.</span>}
+          </div>
+        ) : (
+          settings.multiCurrency && (
+            <button type="button" className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start', paddingLeft: 0 }} onClick={() => setWithRate(true)}>
+              + Lo pagué con {secondary} (tipo de cambio)
+            </button>
+          )
+        )}
+        <p className="small muted">El gasto pasa a contarse en la fecha de pago.</p>
       </div>
     </Modal>
   );

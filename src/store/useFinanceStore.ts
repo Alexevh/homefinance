@@ -109,7 +109,8 @@ interface FinanceState extends AppData {
    * Marca un gasto a pagar como pagado en la fecha indicada (pasa a contabilizarse en esa fecha).
    * `paidAmount` (opcional) es el importe realmente pagado, en la moneda del gasto.
    */
-  markPaid(id: string, paidDate: ISODate, paidAmount?: Cents): Promise<void>;
+  /** `rate`: cotización del día del pago (en moneda secundaria, o en la principal pagada desde una cuenta en la secundaria). */
+  markPaid(id: string, paidDate: ISODate, paidAmount?: Cents, rate?: number): Promise<void>;
   saveCategory(input: CategoryInput): Promise<Category>;
   /** Archiva si tiene historial; elimina si nunca se usó. */
   deleteCategory(id: string): Promise<'archived' | 'deleted'>;
@@ -299,24 +300,29 @@ export const useFinanceStore = create<FinanceState>((set, get) => {
       return ops.length;
     },
 
-    async markPaid(id, paidDate, paidAmount) {
+    async markPaid(id, paidDate, paidAmount, rate) {
       const o = get().operations.find((x) => x.id === id);
       if (!o) return;
       const { unpaid: _u, chargeDate: _c, ...rest } = o;
-      // Importe pagado (si cambió): en moneda secundaria se convierte con la cotización del gasto.
-      const primary = get().settings.currency;
-      const amounts =
-        paidAmount == null
-          ? {}
-          : o.currency && o.currency !== primary && o.rate
-            ? { originalAmount: paidAmount, amount: convertToPrimary(paidAmount, o.currency, primary, o.rate) }
-            : o.currency && o.originalAmount != null
-              ? { originalAmount: paidAmount, amount: paidAmount }
-              : { amount: paidAmount };
+      const settings = get().settings;
+      const primary = settings.currency;
+      // Importe pagado (en la moneda del gasto) y cotización del día del pago (si se indicó).
+      const amt = paidAmount ?? (o.currency && o.originalAmount != null ? o.originalAmount : o.amount);
+      const r = rate ?? o.rate;
+      const foreign = !!o.currency && o.currency !== primary && o.originalAmount != null && r != null;
+      const amounts = foreign
+        ? { originalAmount: amt, amount: convertToPrimary(amt, o.currency!, primary, r!), rate: r }
+        : r != null
+          ? { currency: primary, originalAmount: amt, amount: amt, rate: r }
+          : { amount: amt };
       // Se conserva el vencimiento como dato; se contabiliza en la fecha de pago.
       const paid: Operation = { ...rest, ...amounts, ...(paidDate !== o.date ? { chargeDate: paidDate } : {}), updatedAt: new Date().toISOString() };
-      await guarded(() => repo.putOperation(paid));
-      set((s) => ({ operations: s.operations.map((x) => (x.id === id ? paid : x)) }));
+      const nextSettings = rate != null && rate !== settings.lastRate ? { ...settings, lastRate: rate } : null;
+      await guarded(async () => {
+        await repo.putOperation(paid);
+        if (nextSettings) await repo.putSettings(nextSettings);
+      });
+      set((s) => ({ operations: s.operations.map((x) => (x.id === id ? paid : x)), ...(nextSettings ? { settings: nextSettings } : {}) }));
     },
 
     async setChargeDate(ids, chargeDate) {

@@ -61,6 +61,7 @@ export function OperationList({ operations, groupByDay = false, limit }: { opera
             <>
               {o.type === 'income' ? '+' : '−'}
               {formatMoney(o.amount)}
+              {o.rate != null && <span className="op-orig" title={`Tipo de cambio ${formatRate(o.rate)}`}>TC {formatRate(o.rate)}</span>}
             </>
           )}
         </span>

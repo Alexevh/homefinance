@@ -180,3 +180,31 @@ describe('marcar pagado con otro importe', () => {
     expect(saved).toMatchObject({ originalAmount: 220000, amount: 5500, currency: 'UYU', rate: 40 });
   });
 });
+
+describe('tipo de cambio en la moneda principal', () => {
+  it('guarda la cotización de un gasto en la principal pagado desde la secundaria', async () => {
+    const s = useFinanceStore.getState();
+    const op = await s.saveOperation({
+      type: 'expense', description: 'Seguro', amount: 10000, categoryId: 'exp-servicios', date: '2026-12-05',
+      fx: { currency: 'USD', originalAmount: 10000, rate: 40.5 },
+    });
+    const saved = (await loadAll()).operations.find((o) => o.id === op.id)!;
+    expect(saved).toMatchObject({ amount: 10000, currency: 'USD', originalAmount: 10000, rate: 40.5 });
+    expect(useFinanceStore.getState().settings.lastRate).toBe(40.5);
+  });
+
+  it('al marcar pagado usa la cotización del día del pago', async () => {
+    const s = useFinanceStore.getState();
+    const usd = await s.saveOperation({ type: 'expense', description: 'Colegio', amount: 50000, categoryId: 'exp-servicios', date: '2026-12-01', unpaid: true, dueDate: '2026-12-10' });
+    await s.markPaid(usd.id, '2026-12-09', undefined, 41.2);
+    let saved = (await loadAll()).operations.find((o) => o.id === usd.id)!;
+    expect(saved).toMatchObject({ amount: 50000, currency: 'USD', originalAmount: 50000, rate: 41.2 });
+    const uyu = await s.saveOperation({
+      type: 'expense', description: 'UTE', amount: 5000, categoryId: 'exp-servicios', date: '2026-12-01', unpaid: true, dueDate: '2026-12-20',
+      fx: { currency: 'UYU', originalAmount: 200000, rate: 40 },
+    });
+    await s.markPaid(uyu.id, '2026-12-12', undefined, 50);
+    saved = (await loadAll()).operations.find((o) => o.id === uyu.id)!;
+    expect(saved).toMatchObject({ originalAmount: 200000, amount: 4000, currency: 'UYU', rate: 50 });
+  });
+});
