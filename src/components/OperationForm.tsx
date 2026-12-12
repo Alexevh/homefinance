@@ -44,17 +44,15 @@ function OperationForm() {
   const [currency, setCurrency] = useState(
     editing?.currency ?? (presetCurrency && currencyOptions.includes(presetCurrency) ? presetCurrency : primary),
   );
-  const [rate, setRate] = useState<number | null>(editing?.rate ?? settings.lastRate);
-  const [rateRaw, setRateRaw] = useState(() => {
-    const r = editing?.rate ?? settings.lastRate;
-    return r ? rateToInput(r) : '';
-  });
+  // En moneda secundaria se precarga la última cotización; en la principal el tipo de cambio es opcional y arranca vacío.
+  const initialRate = editing?.rate ?? ((editing?.currency ?? presetCurrency ?? primary) !== primary ? settings.lastRate : null);
+  const [rate, setRate] = useState<number | null>(initialRate ?? null);
+  const [rateRaw, setRateRaw] = useState(initialRate ? rateToInput(initialRate) : '');
   const isForeign = currency !== primary;
   const secondary = settings.secondaryCurrency;
-  // Operación en la moneda principal pagada desde una cuenta en la secundaria: guarda la cotización del día.
-  const canAddRate = settings.multiCurrency || (editing?.currency === primary && editing.rate != null);
-  const [withRate, setWithRate] = useState(editing?.currency === primary && editing.rate != null);
-  const showRate = isForeign || (withRate && canAddRate);
+  // Operación en la moneda principal pagada desde una cuenta en la secundaria: cotización del día, opcional.
+  const showRate = isForeign || settings.multiCurrency || (editing?.currency === primary && editing.rate != null);
+  const hasRate = isForeign || rateRaw.trim() !== '';
   const [strong, weak] = isForeign ? quotePair(currency, primary) : quotePair(primary, secondary);
 
   const [type, setType] = useState<OperationType>(editing?.type ?? preset?.type ?? 'expense');
@@ -127,7 +125,7 @@ function OperationForm() {
     else if (amount <= 0) e.amount = 'El importe debe ser mayor que cero.';
     if (!description.trim()) e.description = 'Ingresá una descripción.';
     else if (description.trim().length > 200) e.description = 'Máximo 200 caracteres.';
-    if (showRate && rate == null) e.rate = rateRaw.trim() ? 'Tipo de cambio inválido. Ej.: 40,25' : 'Ingresá el tipo de cambio.';
+    if (hasRate && rate == null) e.rate = rateRaw.trim() ? 'Tipo de cambio inválido. Ej.: 40,25' : 'Ingresá el tipo de cambio.';
     if (!effectiveCategory) e.categoryId = 'Elegí una categoría.';
     if (!isValidISODate(date)) e.date = 'Fecha inválida.';
     if (showCharge && chargeDate && !isValidISODate(chargeDate)) e.chargeDate = 'Fecha inválida.';
@@ -141,7 +139,7 @@ function OperationForm() {
     if (Object.keys(e).length) return;
     setSaving(true);
     try {
-      const fx = showRate ? { currency, originalAmount: amount!, rate: rate! } : undefined;
+      const fx = hasRate ? { currency, originalAmount: amount!, rate: rate! } : undefined;
       const converted = fx ? convertToPrimary(fx.originalAmount, currency, primary, fx.rate) : amount!;
       await saveOperation({
         id: editing?.id,
@@ -233,6 +231,10 @@ function OperationForm() {
                   value={currency}
                   onChange={(c) => {
                     setCurrency(c);
+                    if (c !== primary && !rateRaw.trim() && settings.lastRate) {
+                      setRate(settings.lastRate);
+                      setRateRaw(rateToInput(settings.lastRate));
+                    }
                     setErrors((e) => ({ ...e, rate: undefined }));
                   }}
                   options={currencyOptions.map((c) => ({ value: c, label: c }))}
@@ -255,10 +257,17 @@ function OperationForm() {
           {showRate && (
             <div className="field full">
               <div className="row" style={{ justifyContent: 'space-between' }}>
-                <label htmlFor="op-rate">{isForeign ? 'Tipo de cambio' : `Tipo de cambio (pagado con ${secondary})`}</label>
-                {!isForeign && (
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setWithRate(false); setErrors((er) => ({ ...er, rate: undefined })); }}>
-                    Quitar
+                <label htmlFor="op-rate">{isForeign ? 'Tipo de cambio' : `Tipo de cambio ${secondary} (opcional)`}</label>
+                {!isForeign && !rateRaw.trim() && settings.lastRate && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => {
+                      setRate(settings.lastRate);
+                      setRateRaw(rateToInput(settings.lastRate!));
+                    }}
+                  >
+                    Usar último ({formatRate(settings.lastRate)})
                   </button>
                 )}
               </div>
@@ -269,7 +278,7 @@ function OperationForm() {
                   className={`input${errors.rate ? ' invalid' : ''}`}
                   inputMode="decimal"
                   autoComplete="off"
-                  placeholder="40,00"
+                  placeholder={isForeign ? '40,00' : 'Sin cotización'}
                   value={rateRaw}
                   style={{ maxWidth: 140, textAlign: 'right' }}
                   onChange={(e) => {
@@ -290,7 +299,9 @@ function OperationForm() {
                 <span className="field-error">{errors.rate}</span>
               ) : (
                 <span className="small muted">
-                  {isForeign ? 'Usá la cotización a la que cambiaste.' : `Cotización del día en que lo pagaste desde la cuenta en ${secondary}.`}{settings.lastRate && !editing ? ` Último usado: ${formatRate(settings.lastRate)}.` : ''}
+                  {isForeign
+                    ? `Usá la cotización a la que cambiaste.${settings.lastRate && !editing ? ` Último usado: ${formatRate(settings.lastRate)}.` : ''}`
+                    : `Si el gasto era en ${secondary} (p. ej. una factura de Antel) y lo debitaron de tu cuenta en ${primary}, poné la cotización que usó el banco: así vas a ver cómo te afecta el tipo de cambio.`}
                 </span>
               )}
             </div>
@@ -431,19 +442,6 @@ function OperationForm() {
             </div>
           )}
           <div className="field full row" style={{ gap: 4 }}>
-            {!isForeign && !showRate && settings.multiCurrency && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                style={{ paddingLeft: 0 }}
-                onClick={() => {
-                  setWithRate(true);
-                  setTimeout(() => document.getElementById('op-rate')?.focus());
-                }}
-              >
-                + Lo pagué con {secondary} (tipo de cambio)
-              </button>
-            )}
             {!showCharge && !unpaid && (
               <button type="button" className="btn btn-ghost btn-sm" style={{ paddingLeft: 0 }} onClick={() => setShowCharge(true)}>
                 + Se paga en otra fecha

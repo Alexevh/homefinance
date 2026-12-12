@@ -65,4 +65,18 @@ describe('historial de tipo de cambio', () => {
     // noviembre: $U 6.100 por US$ 150 => 40,6667
     expect(m[1]).toMatchObject({ month: '2026-11', original: 610000, converted: 15000, avgRate: 40.6667 });
   });
+
+  it('incluye gastos en dólares con tipo de cambio y separa el efecto del TC', () => {
+    const bills = [
+      // Antel: $U 2.500 debitados de la cuenta en dólares
+      op({ date: '2026-10-10', amount: 6250, currency: 'USD', originalAmount: 6250, rate: 40 }),
+      op({ date: '2026-11-10', amount: 5000, currency: 'USD', originalAmount: 5000, rate: 50 }),
+    ];
+    const m = monthlyFxCost(bills, 'USD', 'UYU');
+    expect(m[0]).toMatchObject({ month: '2026-11', original: 250000, converted: 5000, avgRate: 50, prevMonth: '2026-10' });
+    // Mismo gasto en pesos: todo el ahorro (US$ 12,50) es por el tipo de cambio.
+    expect(m[0].spendEffect).toBe(0);
+    expect(m[0].fxEffect).toBe(-1250);
+    expect(m[1].prevMonth).toBeUndefined();
+  });
 });

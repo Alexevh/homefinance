@@ -29,6 +29,13 @@ export function FxCard({ from, to }: { from: ISODate; to: ISODate }) {
   const points = useMemo(() => rateHistory(operations, primary, secondary, from, to), [operations, primary, secondary, from, to]);
   const stats = rateStats(points);
   const monthly = useMemo(() => monthlyFxCost(operations, primary, secondary, from, to), [operations, primary, secondary, from, to]);
+  const fxTotal = monthly.reduce((sum, m) => sum + (m.fxEffect ?? 0), 0);
+  const hasEffects = monthly.some((m) => m.fxEffect != null);
+  /** Diferencia con signo: positivo = pagaste más (rojo), negativo = pagaste menos (verde). */
+  const effect = (v: number | undefined) =>
+    v == null ? <span className="muted">—</span> : v === 0 ? formatMoneyIn(0, primary) : (
+      <span className={v > 0 ? 'negative' : 'positive'}>{v > 0 ? '+' : '−'}{formatMoneyIn(Math.abs(v), primary)}</span>
+    );
   const data = points.map((p) => ({ ...p, t: toTime(p.date) }));
   const c = { grid: cssVar('--grid'), text3: cssVar('--text-3'), line: cssVar('--series-current'), surface: cssVar('--surface') };
 
@@ -54,7 +61,7 @@ export function FxCard({ from, to }: { from: ISODate; to: ISODate }) {
         <span className="hint">Según las cotizaciones que usaste al registrar operaciones</span>
       </div>
       {!stats ? (
-        <Empty>No hay operaciones en {secondary} con tipo de cambio en este período.</Empty>
+        <Empty>No hay operaciones con tipo de cambio en este período.</Empty>
       ) : (
         <>
           <div className="proj-stats" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', marginTop: 0, marginBottom: 12 }}>
@@ -116,6 +123,21 @@ export function FxCard({ from, to }: { from: ISODate; to: ISODate }) {
           {monthly.length > 0 && (
             <>
               <h3 style={{ margin: '18px 0 6px' }}>Lo que te costaron tus gastos en {secondary}</h3>
+              {hasEffects && (
+                <p style={{ margin: '0 0 8px' }}>
+                  {fxTotal === 0 ? (
+                    <>En el período el tipo de cambio no cambió lo que pagaste.</>
+                  ) : (
+                    <>
+                      En el período el tipo de cambio te hizo pagar{' '}
+                      <strong className={fxTotal > 0 ? 'negative' : 'positive'}>
+                        {formatMoneyIn(Math.abs(fxTotal), primary)} {fxTotal > 0 ? 'más' : 'menos'}
+                      </strong>{' '}
+                      ({fxTotal > 0 ? 'te perjudicó' : 'te favoreció'}).
+                    </>
+                  )}
+                </p>
+              )}
               <div className="table-wrap">
                 <table className="table">
                   <thead>
@@ -124,6 +146,8 @@ export function FxCard({ from, to }: { from: ISODate; to: ISODate }) {
                       <th className="num">Gastos en {secondary}</th>
                       <th className="num">Costo en {primary}</th>
                       <th className="num">TC promedio</th>
+                      {hasEffects && <th className="num">Por gastar más/menos</th>}
+                      {hasEffects && <th className="num">Por el TC</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -133,13 +157,18 @@ export function FxCard({ from, to }: { from: ISODate; to: ISODate }) {
                         <td className="num">{formatMoneyIn(m.original, secondary)}</td>
                         <td className="num">{formatMoneyIn(m.converted, primary)}</td>
                         <td className="num">{m.avgRate.toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        {hasEffects && <td className="num">{effect(m.spendEffect)}</td>}
+                        {hasEffects && <td className="num">{effect(m.fxEffect)}</td>}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
               <p className="small muted" style={{ marginTop: 6 }}>
-                El TC promedio está ponderado por importe. Con el {strong} más {strong === primary ? 'bajo' : 'alto'}, los mismos gastos en {secondary} te cuestan más en {primary}.
+                Incluye los gastos registrados en {secondary} y los registrados en {primary} con tipo de cambio (lo que pagaste en {secondary} desde la cuenta en {primary}).
+                {hasEffects &&
+                  ` Cada mes se compara con el anterior: "Por gastar más/menos" es la diferencia en ${primary} por el cambio en lo gastado en ${secondary}, y "Por el TC" lo que pagaste de más (rojo) o de menos (verde) solo por la cotización.`}{' '}
+                Con el {strong} más {strong === primary ? 'bajo' : 'alto'}, los mismos gastos en {secondary} te cuestan más en {primary}.
               </p>
             </>
           )}

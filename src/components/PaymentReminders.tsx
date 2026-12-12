@@ -184,12 +184,11 @@ export function MarkPaidDialog({ op, onClose }: { op: Operation; onClose: () => 
   const currency = op.currency ?? primary;
   const isForeign = currency !== primary;
   // Cotización del día del pago: obligatoria en moneda secundaria; opcional si se pagó en la principal desde una cuenta en la secundaria.
-  const [withRate, setWithRate] = useState(isForeign || op.rate != null);
-  const [rate, setRate] = useState<number | null>(op.rate ?? settings.lastRate);
-  const [rateRaw, setRateRaw] = useState(() => {
-    const r = op.rate ?? settings.lastRate;
-    return r ? rateToInput(r) : '';
-  });
+  const showRate = isForeign || settings.multiCurrency || op.rate != null;
+  const initialRate = op.rate ?? (isForeign ? settings.lastRate : null);
+  const [rate, setRate] = useState<number | null>(initialRate ?? null);
+  const [rateRaw, setRateRaw] = useState(initialRate ? rateToInput(initialRate) : '');
+  const withRate = isForeign || rateRaw.trim() !== '';
   const [strong, weak] = isForeign ? quotePair(currency, primary) : quotePair(primary, secondary);
   const invalidRate = withRate && rate == null;
   const registered = op.currency && op.originalAmount != null ? op.originalAmount : op.amount;
@@ -243,13 +242,20 @@ export function MarkPaidDialog({ op, onClose }: { op: Operation; onClose: () => 
             <input id="paid-date" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
           </div>
         </div>
-        {withRate ? (
+        {showRate && (
           <div className="field">
             <div className="row" style={{ justifyContent: 'space-between' }}>
-              <label htmlFor="paid-rate">{isForeign ? 'Tipo de cambio del día del pago' : `Tipo de cambio (pagado con ${secondary})`}</label>
-              {!isForeign && (
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setWithRate(false)}>
-                  Quitar
+              <label htmlFor="paid-rate">{isForeign ? 'Tipo de cambio del día del pago' : `Tipo de cambio ${secondary} (opcional)`}</label>
+              {!isForeign && !rateRaw.trim() && settings.lastRate && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    setRate(settings.lastRate);
+                    setRateRaw(rateToInput(settings.lastRate!));
+                  }}
+                >
+                  Usar último ({formatRate(settings.lastRate)})
                 </button>
               )}
             </div>
@@ -260,7 +266,7 @@ export function MarkPaidDialog({ op, onClose }: { op: Operation; onClose: () => 
                 className={`input${invalidRate && rateRaw.trim() ? ' invalid' : ''}`}
                 inputMode="decimal"
                 autoComplete="off"
-                placeholder="40,00"
+                placeholder={isForeign ? '40,00' : 'Sin cotización'}
                 value={rateRaw}
                 style={{ maxWidth: 120, textAlign: 'right' }}
                 onChange={(e) => {
@@ -278,12 +284,6 @@ export function MarkPaidDialog({ op, onClose }: { op: Operation; onClose: () => 
             </div>
             {op.rate != null && <span className="small muted">Registrado con {formatRate(op.rate)}. Cambialo si el día del pago fue otro.</span>}
           </div>
-        ) : (
-          settings.multiCurrency && (
-            <button type="button" className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start', paddingLeft: 0 }} onClick={() => setWithRate(true)}>
-              + Lo pagué con {secondary} (tipo de cambio)
-            </button>
-          )
         )}
         <p className="small muted">El gasto pasa a contarse en la fecha de pago.</p>
       </div>
