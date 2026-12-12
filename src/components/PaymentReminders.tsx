@@ -183,7 +183,7 @@ export function MarkPaidDialog({ op, onClose }: { op: Operation; onClose: () => 
   const secondary = settings.secondaryCurrency;
   const currency = op.currency ?? primary;
   const isForeign = currency !== primary;
-  // Cotización del día del pago: obligatoria en moneda secundaria; opcional si se pagó en la principal desde una cuenta en la secundaria.
+  // Cotización del día del pago: obligatoria en moneda secundaria; opcional si se registró en la principal (factura en la secundaria debitada de la cuenta en la principal).
   const showRate = isForeign || settings.multiCurrency || op.rate != null;
   const initialRate = op.rate ?? (isForeign ? settings.lastRate : null);
   const [rate, setRate] = useState<number | null>(initialRate ?? null);

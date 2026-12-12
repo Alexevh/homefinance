@@ -50,7 +50,7 @@ function OperationForm() {
   const [rateRaw, setRateRaw] = useState(initialRate ? rateToInput(initialRate) : '');
   const isForeign = currency !== primary;
   const secondary = settings.secondaryCurrency;
-  // Operación en la moneda principal pagada desde una cuenta en la secundaria: cotización del día, opcional.
+  // Gasto en la moneda secundaria (p. ej. una factura en pesos) debitado de la cuenta en la principal: se registra el importe debitado y, opcional, la cotización que usó el banco.
   const showRate = isForeign || settings.multiCurrency || (editing?.currency === primary && editing.rate != null);
   const hasRate = isForeign || rateRaw.trim() !== '';
   const [strong, weak] = isForeign ? quotePair(currency, primary) : quotePair(primary, secondary);

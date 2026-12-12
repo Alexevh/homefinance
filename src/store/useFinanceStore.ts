@@ -109,7 +109,7 @@ interface FinanceState extends AppData {
    * Marca un gasto a pagar como pagado en la fecha indicada (pasa a contabilizarse en esa fecha).
    * `paidAmount` (opcional) es el importe realmente pagado, en la moneda del gasto.
    */
-  /** `rate`: cotización del día del pago (en moneda secundaria, o en la principal pagada desde una cuenta en la secundaria). */
+  /** `rate`: cotización del día del pago (en moneda secundaria, o en la principal cuando se debitó de la cuenta en la principal una factura en la secundaria). */
   markPaid(id: string, paidDate: ISODate, paidAmount?: Cents, rate?: number): Promise<void>;
   saveCategory(input: CategoryInput): Promise<Category>;
   /** Archiva si tiene historial; elimina si nunca se usó. */
