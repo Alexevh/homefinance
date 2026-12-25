@@ -51,7 +51,7 @@ export function SettingsPage() {
           <p className="small" style={{ color: 'var(--text-2)', marginBottom: 14 }}>
             Exportá todos tus datos (operaciones, categorías, presupuestos, saldos y configuración) a un archivo JSON para
             guardarlos o trasladarlos a otro dispositivo. Como no hay servidor, es la única forma de respaldo: hacelo
-            periódicamente.
+            periódicamente. Los <Link to="/diario">gastos diarios</Link> tienen su propio respaldo, en esa pantalla.
           </p>
           <div className="row small muted" style={{ marginBottom: 14, gap: 16 }}>
             <span>{operations.length} operaciones</span>
@@ -101,7 +101,8 @@ export function SettingsPage() {
         <div className="card">
           <div className="card-header"><h2>Borrar datos</h2></div>
           <p className="small" style={{ color: 'var(--text-2)', marginBottom: 14 }}>
-            Elimina todas las operaciones, presupuestos y categorías personalizadas, y restaura las categorías iniciales.
+            Elimina todas las operaciones, presupuestos y categorías personalizadas, y restaura las categorías iniciales. No borra
+            los gastos diarios.
           </p>
           <button className="btn btn-danger" onClick={() => setConfirmReset(true)}>Borrar todos los datos</button>
         </div>
@@ -111,7 +112,7 @@ export function SettingsPage() {
       {confirmReset && (
         <ConfirmDialog
           title="Borrar todos los datos"
-          message="Se eliminará toda la información guardada en este navegador. Te recomendamos exportar una copia antes. Esta acción no se puede deshacer."
+          message="Se eliminará toda la información guardada en este navegador, salvo los gastos diarios. Te recomendamos exportar una copia antes. Esta acción no se puede deshacer."
           confirmLabel="Borrar todo"
           danger
           onCancel={() => setConfirmReset(false)}

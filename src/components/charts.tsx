@@ -21,7 +21,7 @@ import { formatMoney, formatPercent, getPrimaryCurrency } from '../domain/money'
 import type { Cents } from '../domain/types';
 
 /** Lee los tokens de color del tema actual (se actualiza con modo claro/oscuro). */
-function useThemeColors() {
+export function useThemeColors() {
   const read = () => {
     const cs = getComputedStyle(document.documentElement);
     const v = (n: string) => cs.getPropertyValue(n).trim();

@@ -23,6 +23,7 @@ Publicada en **https://alexevh.github.io/homefinance/** (se despliega automátic
 | Dominio | `src/domain/` | Tipos, dinero en centésimos, fechas, cálculos (resúmenes, comparaciones, proyecciones, presupuestos), validación de import/export. Funciones puras con tests. |
 | Persistencia | `src/db/database.ts` | IndexedDB vía Dexie. Única capa que conoce el almacenamiento. |
 | Estado | `src/store/useFinanceStore.ts` | Store central (Zustand). Cada acción escribe primero en IndexedDB y después actualiza la memoria. |
+| Gastos diarios | `src/daily/` | Módulo independiente con su propia base IndexedDB (`homefinance-daily`). Solo lee de Home Finance, a través de `homeLink.ts`. |
 | UI | `src/components/`, `src/pages/` | React + Recharts. |
 
 ## Reglas de cálculo
@@ -45,3 +46,14 @@ Publicada en **https://alexevh.github.io/homefinance/** (se despliega automátic
 - **Respaldo**: la app registra desde cuándo hay cambios sin exportar y muestra un aviso al superar el intervalo configurado en Ajustes (14 días por defecto).
 - **Tipo de cambio**: Historial muestra la evolución de las cotizaciones usadas y lo que costaron, en la moneda principal, los gastos registrados en la secundaria.
 - **Importación de copias**: se valida la estructura y las referencias. *Combinar* omite duplicados (mismo id o mismo contenido); *Reemplazar* pide confirmación.
+
+## Gastos diarios
+
+Registro de consumo del mes en curso para controlar el ritmo de gasto. No genera movimientos ni modifica datos de Home Finance.
+
+- **Meses**: cada mes calendario es un objeto con sus gastos, categorías y presupuestos de referencia. El mes en curso se crea solo y se actualiza cuando cambian los presupuestos; al terminar queda de solo lectura con los últimos valores que tuvo.
+- **Presupuestos**: cada categoría del seguimiento se asocia a una de Home Finance y usa su presupuesto. Si varias se asocian a la misma, comparten ese presupuesto: se cuenta una sola vez y se compara con la suma de todas.
+- **Días restantes**: incluyen hoy. Gasto diario permitido = disponible / días restantes.
+- **Proyección**: promedio diario hasta hoy × días del mes.
+- **Monedas**: los importes y presupuestos de un mes están en la moneda principal; se puede registrar en la secundaria con su tipo de cambio. Si cambia la moneda principal, se pide un tipo de cambio para convertir el mes en curso; los meses cerrados conservan la suya.
+- **Respaldo**: JSON propio con versión de esquema, separado de la copia de Home Finance. Importar reemplaza todos los datos del módulo, previa confirmación.

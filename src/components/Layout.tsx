@@ -1,13 +1,14 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useFinanceStore } from '../store/useFinanceStore';
-import { IconDashboard, IconHistory, IconList, IconPlus, IconRepeat, IconSettings, IconTag, IconTarget } from './Icons';
+import { IconCalendar, IconDashboard, IconHistory, IconList, IconPlus, IconRepeat, IconSettings, IconTag, IconTarget } from './Icons';
 import { BackupBanner } from './Backup';
 import { MislabeledBanner } from './CurrencyDialogs';
 import { OperationFormDialog } from './OperationForm';
 
 const NAV = [
   { to: '/', label: 'Inicio', icon: IconDashboard, end: true },
-  { to: '/movimientos', label: 'Movimientos', icon: IconList },
+  { to: '/movimientos', label: 'Movimientos', icon: IconList, short: 'Movim.' },
+  { to: '/diario', label: 'Gastos diarios', icon: IconCalendar, short: 'Diario' },
   { to: '/historial', label: 'Historial', icon: IconHistory },
   { to: '/presupuestos', label: 'Presupuestos', icon: IconTarget, short: 'Presup.' },
   { to: '/fijos', label: 'Gastos fijos', icon: IconRepeat, short: 'Fijos' },
@@ -16,6 +17,10 @@ const NAV = [
 ];
 
 export function Layout() {
+  const navigate = useNavigate();
+  // En gastos diarios el botón flotante registra un gasto del seguimiento, no una operación.
+  const { pathname } = useLocation();
+  const inDaily = pathname.startsWith('/diario');
   const openQuickAdd = useFinanceStore((s) => s.openQuickAdd);
   const toasts = useFinanceStore((s) => s.toasts);
   const dismiss = useFinanceStore((s) => s.dismissToast);
@@ -57,9 +62,15 @@ export function Layout() {
           </NavLink>
         ))}
       </nav>
-      <button className="fab" onClick={() => openQuickAdd()} aria-label="Registrar operación">
-        <IconPlus />
-      </button>
+      {pathname !== '/diario/registrar' && (
+        <button
+          className="fab"
+          onClick={() => (inDaily ? navigate('/diario/registrar') : openQuickAdd())}
+          aria-label={inDaily ? 'Registrar gasto diario' : 'Registrar operación'}
+        >
+          <IconPlus />
+        </button>
+      )}
 
       <OperationFormDialog />
 

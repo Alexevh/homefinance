@@ -9,6 +9,12 @@ import { ImportPage } from './pages/ImportPage';
 import { FixedExpensesPage } from './pages/FixedExpensesPage';
 import { OperationsPage } from './pages/OperationsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { DailyLayout } from './daily/components/DailyLayout';
+import { DailyDashboard } from './daily/pages/DailyDashboard';
+import { DailyHistory } from './daily/pages/DailyHistory';
+import { DailyMovements } from './daily/pages/DailyMovements';
+import { DailyRegister } from './daily/pages/DailyRegister';
+import { startDailySync } from './daily/store';
 import { useFinanceStore } from './store/useFinanceStore';
 
 export default function App() {
@@ -19,6 +25,10 @@ export default function App() {
   useEffect(() => {
     void init();
   }, [init]);
+
+  useEffect(() => {
+    if (status === 'ready') return startDailySync();
+  }, [status]);
 
   if (status === 'loading') return <div className="loading-screen">Cargando datos…</div>;
   if (status === 'error') {
@@ -43,6 +53,12 @@ export default function App() {
         <Route element={<Layout />}>
           <Route index element={<DashboardPage />} />
           <Route path="movimientos" element={<OperationsPage />} />
+          <Route path="diario" element={<DailyLayout />}>
+            <Route index element={<DailyDashboard />} />
+            <Route path="registrar" element={<DailyRegister />} />
+            <Route path="movimientos" element={<DailyMovements />} />
+            <Route path="historial" element={<DailyHistory />} />
+          </Route>
           <Route path="importar" element={<ImportPage />} />
           <Route path="historial" element={<HistoryPage />} />
           <Route path="presupuestos" element={<BudgetsPage />} />
