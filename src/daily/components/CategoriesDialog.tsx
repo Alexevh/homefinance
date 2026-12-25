@@ -38,7 +38,8 @@ export function CategoriesDialog({ onClose }: { onClose: () => void }) {
       <div className="stack">
         <p className="small muted">
           Cada categoría usa el presupuesto de la categoría de Home Finance a la que está asociada. Si varias comparten la misma,
-          ese presupuesto se cuenta una sola vez. Los cambios se aplican al mes en curso; los meses cerrados no cambian.
+          ese presupuesto se cuenta una sola vez. Las categorías con presupuesto en Home Finance se agregan solas; si quitás
+          alguna, no vuelve a aparecer salvo que la agregues de nuevo. Los cambios se aplican al mes en curso; los meses cerrados no cambian.
         </p>
         <ul className="daily-cats">
           {active.map((c) => (

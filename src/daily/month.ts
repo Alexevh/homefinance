@@ -1,4 +1,5 @@
 /** Ciclo de vida del objeto mensual: creación, actualización de referencias y cambio de moneda. */
+import { newId } from '../domain/defaults';
 import { convertToPrimary } from '../domain/fx';
 import type { MonthKey } from '../domain/types';
 import type { DailyCategory, DailyExpense, DailyMonth, HomeRef } from './types';
@@ -19,6 +20,23 @@ export function seedCategories(home: HomeRef): DailyCategory[] {
     const link = home.categories.find((c) => sameName(c.name, name)) ?? home.categories.find((c) => c.homeCategoryId === fallback);
     return { id, name, color, homeCategoryId: link?.homeCategoryId ?? null, archived: false };
   });
+}
+
+/**
+ * Categorías a agregar para que todo presupuesto de Home Finance se vea en el seguimiento.
+ * Las que el usuario quitó siguen guardadas como archivadas, así que no se vuelven a agregar.
+ */
+export function missingCategories(categories: DailyCategory[], home: HomeRef): DailyCategory[] {
+  const linked = new Set(categories.map((c) => c.homeCategoryId));
+  return home.categories
+    .filter((h) => h.amount > 0 && !linked.has(h.homeCategoryId))
+    .map((h) => ({
+      id: newId(),
+      name: categories.some((c) => sameName(c.name, h.name)) ? `${h.name.slice(0, 40)} (Home Finance)` : h.name,
+      color: h.color,
+      homeCategoryId: h.homeCategoryId,
+      archived: false,
+    }));
 }
 
 /** Presupuestos y categorías vigentes aplicados al mes en curso (lo crea si no existe). */

@@ -27,27 +27,25 @@ describe('cálculos', () => {
   it('resume el mes en curso y cuenta una sola vez un presupuesto compartido', () => {
     const s = summarize(month(), '2026-06-10');
     expect(s).toMatchObject({ spent: 10000, budget: 30000, available: 20000, elapsed: 10, remaining: 21, dailyAverage: 1000, projected: 30000, projectedDiff: 0, count: 3 });
-    expect(s.dailyAllowance).toBe(952); // 20000 / 21, hacia abajo
     const food = s.groups.find((g) => g.key === 'food')!;
     expect(food).toMatchObject({ name: 'Alimentos', shared: true, spent: 9000, budget: 30000, available: 21000, ratio: 0.3 });
     expect(food.categories.map((c) => c.spent)).toEqual([6000, 3000]);
   });
 
-  it('sin presupuesto no calcula disponible, porcentaje ni gasto diario', () => {
+  it('sin presupuesto no calcula disponible ni porcentaje', () => {
     const s = summarize(month({ budgets: [] }), '2026-06-10');
-    expect(s).toMatchObject({ spent: 10000, budget: 0, available: null, ratio: null, dailyAllowance: null, projectedDiff: null });
+    expect(s).toMatchObject({ spent: 10000, budget: 0, available: null, ratio: null, projectedDiff: null });
     expect(s.groups).toHaveLength(4);
   });
 
-  it('superado el presupuesto informa el exceso y no un gasto diario', () => {
+  it('superado el presupuesto informa el exceso', () => {
     const s = summarize(month({ expenses: [exp('1', '2026-06-02', 35000, 'super')] }), '2026-06-10');
     expect(s.available).toBe(-5000);
-    expect(s.dailyAllowance).toBeNull();
   });
 
   it('el último día queda un día; un mes cerrado usa el mes completo', () => {
-    expect(summarize(month(), '2026-06-30')).toMatchObject({ remaining: 1, dailyAllowance: 20000 });
-    expect(summarize(month(), '2026-07-02')).toMatchObject({ closed: true, elapsed: 30, remaining: 0, projected: 10000, dailyAllowance: null });
+    expect(summarize(month(), '2026-06-30')).toMatchObject({ remaining: 1 });
+    expect(summarize(month(), '2026-07-02')).toMatchObject({ closed: true, elapsed: 30, remaining: 0, projected: 10000 });
   });
 
   it('serie acumulada: real hasta hoy y presupuesto proporcional', () => {
@@ -148,6 +146,24 @@ describe('módulo (IndexedDB)', () => {
     await daily().removeCategory('daily-supermercado');
     expect(JSON.stringify(daily().months[0])).toBe(closed);
     expect(summarize(current(), daily().today).budget).toBe(60000);
+  });
+
+  it('agrega sola una categoría al ponerle presupuesto en Home Finance, y no insiste si se quita', async () => {
+    const budgets = [{ categoryId: 'exp-alimentos', amount: 30000 }, { categoryId: 'exp-hogar', amount: 8000 }];
+    await fin().setMonthBudgets('2026-11', budgets);
+    await daily().sync();
+    await daily().sync();
+    const added = current().categories.filter((c) => c.homeCategoryId === 'exp-hogar');
+    expect(added).toMatchObject([{ name: 'Hogar y limpieza' }]);
+    expect(summarize(current(), daily().today).budget).toBe(38000);
+
+    await daily().removeCategory(added[0].id);
+    await daily().sync();
+    expect(current().categories.some((c) => c.homeCategoryId === 'exp-hogar')).toBe(false);
+    expect(summarize(current(), daily().today).budget).toBe(30000);
+
+    await daily().saveCategory({ name: 'Hogar y limpieza', color: '#0f4a96', homeCategoryId: 'exp-hogar' });
+    expect(summarize(current(), daily().today).budget).toBe(38000);
   });
 
   it('una categoría quitada con gastos sigue en el mes y se puede recuperar', async () => {

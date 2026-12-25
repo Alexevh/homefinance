@@ -7,7 +7,7 @@ import type { Cents, ISODate } from '../domain/types';
 import { useFinanceStore } from '../store/useFinanceStore';
 import { dailyDb, dailyTx, readDaily } from './db';
 import { readHomeRef } from './homeLink';
-import { convertMonth, refreshMonth, sameName, seedCategories } from './month';
+import { convertMonth, missingCategories, refreshMonth, sameName, seedCategories } from './month';
 import type { DailyCategory, DailyData, DailyExpense, DailyMonth, HomeRef, PaymentMethod } from './types';
 
 export interface ExpenseInput {
@@ -43,7 +43,10 @@ interface DailyState extends DailyData {
   saveExpense(input: ExpenseInput): Promise<DailyExpense>;
   deleteExpense(id: string): Promise<void>;
   saveCategory(input: CategoryInput): Promise<void>;
-  /** Con gastos este mes se archiva (sigue visible hasta el cierre); si no, se elimina. */
+  /**
+   * Con gastos este mes se archiva (sigue visible hasta el cierre). También si está asociada a Home Finance,
+   * para recordar que se quitó y no volver a agregarla por tener presupuesto. Si no, se elimina.
+   */
   removeCategory(id: string): Promise<void>;
   /** Convierte el mes en curso a la moneda principal actual de Home Finance. */
   convertCurrency(rate: number): Promise<void>;
@@ -65,7 +68,10 @@ export const useDailyStore = create<DailyState>((set) => {
       const home = await readHomeRef(key);
       const refresh = async () => {
         const stored = await dailyDb.months.get(key);
-        const next = refreshMonth(stored, key, await dailyDb.categories.toArray(), home);
+        const categories = await dailyDb.categories.toArray();
+        const missing = missingCategories(categories, home);
+        if (missing.length) await dailyDb.categories.bulkPut(missing);
+        const next = refreshMonth(stored, key, [...categories, ...missing], home);
         if (JSON.stringify(next) !== JSON.stringify(stored)) await dailyDb.months.put(next);
         return next;
       };
@@ -154,7 +160,7 @@ export const useDailyStore = create<DailyState>((set) => {
       run(async (month) => {
         const category = await dailyDb.categories.get(id);
         if (!category) return;
-        if (month.expenses.some((e) => e.categoryId === id)) await dailyDb.categories.put({ ...category, archived: true });
+        if (category.homeCategoryId || month.expenses.some((e) => e.categoryId === id)) await dailyDb.categories.put({ ...category, archived: true });
         else await dailyDb.categories.delete(id);
       }),
 

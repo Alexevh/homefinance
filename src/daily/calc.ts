@@ -20,8 +20,6 @@ export interface Metrics extends Spending {
   ratio: number | null;
   /** Proyección − presupuesto (positivo: exceso). */
   projectedDiff: Cents | null;
-  /** Null también en meses cerrados y si el presupuesto está superado. */
-  dailyAllowance: Cents | null;
 }
 
 export interface CategoryRow extends Spending {
@@ -68,7 +66,7 @@ export function summarize(m: DailyMonth, today: ISODate): MonthSummary {
   });
   const metrics = (spent: Cents, budget: Cents): Metrics => {
     const s = spending(spent);
-    if (budget <= 0) return { ...s, budget: 0, available: null, ratio: null, projectedDiff: null, dailyAllowance: null };
+    if (budget <= 0) return { ...s, budget: 0, available: null, ratio: null, projectedDiff: null };
     const available = budget - spent;
     return {
       ...s,
@@ -76,8 +74,6 @@ export function summarize(m: DailyMonth, today: ISODate): MonthSummary {
       available,
       ratio: spent / budget,
       projectedDiff: s.projected - budget,
-      // Se redondea hacia abajo para que gastarlo todos los días no supere el presupuesto.
-      dailyAllowance: remaining > 0 && available >= 0 ? Math.floor(available / remaining) : null,
     };
   };
 

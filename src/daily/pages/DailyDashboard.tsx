@@ -27,13 +27,6 @@ export function DailyDashboard() {
       )}
       <div className="daily-kpis">
         <div className="card">
-          <div className="kpi-label">{over ? 'Presupuesto superado' : 'Podés gastar por día'}</div>
-          <div className={`kpi-value ${over ? 'negative' : ''}`}>{over ? money(-s.available!) : s.dailyAllowance != null ? money(s.dailyAllowance) : '—'}</div>
-          <div className="kpi-sub">
-            {over ? 'de exceso este mes' : s.dailyAllowance != null ? `hasta fin de mes, ${s.remaining === 1 ? 'último día' : `${s.remaining} días con hoy`}` : 'sin presupuesto'}
-          </div>
-        </div>
-        <div className="card">
           <div className="kpi-label">Total gastado</div>
           <div className="kpi-value">{money(s.spent)}</div>
           {s.ratio != null ? (
@@ -46,7 +39,7 @@ export function DailyDashboard() {
           )}
         </div>
         <div className="card">
-          <div className="kpi-label">Disponible</div>
+          <div className="kpi-label">Disponible del presupuesto</div>
           <div className={`kpi-value ${over ? 'negative' : ''}`}>{s.available != null ? money(s.available) : '—'}</div>
           <div className="kpi-sub">{s.budget > 0 ? `de ${money(s.budget)} presupuestados` : 'sin presupuesto'}</div>
         </div>
