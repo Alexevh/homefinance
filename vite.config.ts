@@ -23,6 +23,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
+        // Las ilustraciones del reino pesan: se guardan recién cuando se ven, y desde ahí funcionan sin conexión.
+        runtimeCaching: [{ urlPattern: /\/assets\/.*\.webp$/, handler: 'CacheFirst', options: { cacheName: 'kingdom-art', expiration: { maxEntries: 80 } } }],
       },
     }),
   ],

@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { ART, PLACES } from './catalog';
+import { DEFAULT_SETTINGS, type AppData } from '../domain/types';
+import { portrait, sceneArt } from './catalog';
 import { parseConfig } from './config';
+import { buildSnapshot } from './homeLink';
 import { computePoints, DEFAULT_CONFIG, resolveKingdom, WORKS } from './rules';
-import { sampleSnapshot, SCENARIO_OPTIONS } from './sample';
 import type { KingdomSnapshot } from './types';
 
 const snapshot = (savings: number[], budgets: [number, number][][] = []): KingdomSnapshot => ({
   currency: 'USD',
+  excludedCurrencies: [],
   savings: savings.map((total, i) => ({ month: `2026-0${i + 1}`, total: total * 100 })),
   budgets: budgets.map((cats, i) => ({ month: `2026-0${i + 1}`, categories: cats.map(([b, s]) => ({ name: 'c', budget: b * 100, spent: s * 100 })) })),
 });
@@ -49,16 +51,69 @@ describe('obras', () => {
     expect(k.works.slice(2).every((w) => w.progress === 0)).toBe(true);
   });
 
-  it('los ejemplos recorren todos los rangos y el último completa el reino', () => {
-    const states = SCENARIO_OPTIONS.map((s) => resolveKingdom(sampleSnapshot(s.value), DEFAULT_CONFIG));
-    expect(states.map((s) => s.rank)).toEqual(['Aldea naciente', 'Villa en crecimiento', 'Ciudad próspera', 'Reino legendario']);
-    expect(states[3]).toMatchObject({ current: null, levels: { castle: 4, treasury: 4, village: 4 } });
+  it('con todos los puntos el reino queda completo', () => {
+    const k = resolveKingdom(snapshot([71700]), DEFAULT_CONFIG);
+    expect(k).toMatchObject({ rank: 'Reino legendario', current: null, levels: { castle: 4, treasury: 4, village: 4 } });
   });
 
-  it('los niveles van en orden y cada lugar tiene su ilustración', () => {
-    for (const place of ['castle', 'treasury', 'village']) {
-      expect(WORKS.filter((w) => w.place === place).map((w) => w.level)).toEqual([2, 3, 4]);
+  it('hay una ilustración para cada etapa, obra y lugar', () => {
+    const works = resolveKingdom(snapshot([]), DEFAULT_CONFIG).works;
+    for (let done = 0; done <= WORKS.length; done++) {
+      for (const progress of [0, 0.9]) {
+        const state = works.map((w, i) => ({ ...w, remaining: i < done ? 0 : 1, progress }));
+        expect(sceneArt({ works: state, current: state[done] ?? null }), `etapa ${done}`).toBeTruthy();
+      }
     }
-    for (const p of Object.values(PLACES)) for (const a of p.art) expect(ART[a], a).toBeDefined();
+    for (const id of [...WORKS.map((w) => w.id), 'castle-1', 'treasury-1', 'village-1']) expect(portrait(id), id).toBeTruthy();
+    for (const place of ['castle', 'treasury', 'village']) expect(WORKS.filter((w) => w.place === place).map((w) => w.level)).toEqual([2, 3, 4]);
+  });
+});
+
+describe('conexión con Home Finance', () => {
+  const base = { createdAt: '', updatedAt: '' };
+  const account = (id: string, currency = 'USD', archived = false) => ({ id, bank: id, currency, archived, createdAt: '' });
+  const saved = (accountId: string, month: string, amount: number) => ({ id: `${month}:${accountId}`, accountId, month, amount: amount * 100 });
+  const expense = (categoryId: string, date: string, amount: number, extra = {}) => ({ id: date + categoryId, type: 'expense' as const, description: 'x', categoryId, date, amount: amount * 100, ...base, ...extra });
+  const category = (id: string, archived = false) => ({ id, name: id, color: '', type: 'expense' as const, archived, createdAt: '' });
+  const budget = (month: string, categoryId: string, amount: number) => ({ id: `${month}:${categoryId}`, month, categoryId, amount: amount * 100 });
+  const build = (d: Partial<AppData>) =>
+    buildSnapshot({ operations: [], categories: [category('comida'), category('luz')], budgets: [], savingsAccounts: [], savingsSnapshots: [], settings: DEFAULT_SETTINGS, ...d }, '2026-04');
+
+  it('sin datos no hay puntos', () => {
+    expect(build({})).toEqual({ currency: 'USD', savings: [], excludedCurrencies: [], budgets: [] });
+  });
+
+  it('suma las cuentas arrastrando el último saldo e ignora meses futuros', () => {
+    const s = build({ savingsAccounts: [account('a'), account('b')], savingsSnapshots: [saved('a', '2026-02', 100), saved('b', '2026-03', 50), saved('a', '2026-06', 999)] });
+    expect(s.savings).toEqual([{ month: '2026-02', total: 10000 }, { month: '2026-03', total: 15000 }, { month: '2026-04', total: 15000 }]);
+  });
+
+  it('una cuenta eliminada cuenta solo hasta su último saldo', () => {
+    const s = build({ savingsAccounts: [account('a', 'USD', true), account('b')], savingsSnapshots: [saved('a', '2026-02', 100), saved('b', '2026-03', 100)] });
+    expect(s.savings.map((m) => m.total)).toEqual([10000, 10000, 10000]);
+  });
+
+  it('convierte cada mes con la cotización de entonces y avisa si no hay ninguna', () => {
+    const d = { savingsAccounts: [account('p', 'UYU')], savingsSnapshots: [saved('p', '2026-02', 4000)] };
+    const fx = (date: string, rate: number) => expense('comida', date, 1, { currency: 'UYU', originalAmount: rate * 100, rate });
+    expect(build({ ...d, operations: [fx('2026-02-10', 40), fx('2026-04-01', 50)] }).savings.map((m) => m.total)).toEqual([10000, 10000, 8000]);
+    expect(build(d)).toMatchObject({ savings: [{ total: 0 }, { total: 0 }, { total: 0 }], excludedCurrencies: ['UYU'] });
+  });
+
+  it('toma presupuestos y gastos de meses cerrados con movimientos', () => {
+    const s = build({
+      budgets: [budget('2026-01', 'comida', 300), budget('2026-01', 'luz', 0)],
+      // Febrero no tiene gastos; abril está en curso. La compra de marzo se paga con la tarjeta en abril.
+      operations: [expense('comida', '2026-01-05', 120), expense('luz', '2026-01-06', 40), expense('luz', '2026-03-06', 40), expense('comida', '2026-03-30', 90, { chargeDate: '2026-04-10' })],
+    });
+    expect(s.budgets).toEqual([
+      { month: '2026-01', categories: [{ name: 'comida', budget: 30000, spent: 12000 }] },
+      { month: '2026-03', categories: [{ name: 'comida', budget: 30000, spent: 0 }] },
+    ]);
+  });
+
+  it('una categoría eliminada y sin gastos no suma', () => {
+    const s = build({ categories: [category('comida', true), category('luz')], budgets: [budget('2026-01', 'comida', 300)], operations: [expense('luz', '2026-01-06', 40)] });
+    expect(s.budgets[0].categories).toEqual([]);
   });
 });

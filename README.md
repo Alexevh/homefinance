@@ -24,7 +24,7 @@ Publicada en **https://alexevh.github.io/homefinance/** (se despliega automátic
 | Persistencia | `src/db/database.ts` | IndexedDB vía Dexie. Única capa que conoce el almacenamiento. |
 | Estado | `src/store/useFinanceStore.ts` | Store central (Zustand). Cada acción escribe primero en IndexedDB y después actualiza la memoria. |
 | Gastos diarios | `src/daily/` | Módulo independiente con su propia base IndexedDB (`homefinance-daily`). Solo lee de Home Finance, a través de `homeLink.ts`. |
-| Reino | `src/kingdom/` | Prototipo de gamificación con datos de ejemplo. No lee ni modifica las finanzas. |
+| Reino | `src/kingdom/` | Gamificación: ahorro y presupuestos → puntos → obras. Solo lee las finanzas. |
 | UI | `src/components/`, `src/pages/` | React + Recharts. |
 
 ## Reglas de cálculo
@@ -59,11 +59,13 @@ Registro de consumo del mes en curso para controlar el ritmo de gasto. No genera
 - **Monedas**: los importes y presupuestos de un mes están en la moneda principal; se puede registrar en la secundaria con su tipo de cambio. Si cambia la moneda principal, se pide un tipo de cambio para convertir el mes en curso; los meses cerrados conservan la suya.
 - **Respaldo**: JSON propio con versión de esquema, separado de la copia de Home Finance. Importar reemplaza todos los datos del módulo, previa confirmación.
 
-## Reino (prototipo)
+## Reino
 
-El ahorro y el gasto por debajo del presupuesto dan puntos, y los puntos levantan un reino. Por ahora usa datos de ejemplo.
+El ahorro y el gasto por debajo del presupuesto dan puntos, y los puntos levantan un reino.
 
-- **Puntos**: configurables ("cada X son Y puntos"), uno por fuente. El ahorro cuenta el máximo alcanzado, así que retirar no quita puntos ni permite sumarlos dos veces. El presupuesto se mira por categoría y por mes cerrado: sin presupuesto no suma, y pasarse no resta.
+- **Puntos**: configurables ("cada X son Y puntos"), uno por fuente.
+  - El ahorro cuenta el máximo alcanzado, así que retirar no quita puntos ni permite sumarlos dos veces. Las cuentas en la moneda secundaria se convierten con la cotización de cada mes.
+  - El presupuesto se mira por categoría y por mes cerrado: sin presupuesto no suma, pasarse no resta, y los meses sin gastos registrados no cuentan.
 - **Obras**: lista ordenada con su costo en `rules.ts`. Los puntos completan una y siguen con la próxima.
-- **Separación**: `rules.ts` solo recibe un `KingdomSnapshot` (ahorro por mes y presupuestos por categoría). Para integrar hace falta un adaptador de solo lectura que lo arme.
-- **Ilustraciones**: SVG propios en `src/kingdom/art/`; ubicación en la escena en `catalog.ts`.
+- **Separación**: `homeLink.ts` lee Home Finance y arma un `KingdomSnapshot`; `rules.ts` solo conoce ese resumen. No se guarda nada salvo la configuración de puntos.
+- **Ilustraciones**: `src/kingdom/art/` tiene una vista por etapa y un retrato por obra, renderizados con Blender desde `tools/kingdom/` (los pasos están en `scene.py`). Si cambia el orden de las obras en `rules.ts`, hay que cambiarlo también en `scene.py` y volver a renderizar. Texturas, árboles, barco y cielo son de [Poly Haven](https://polyhaven.com) (CC0).

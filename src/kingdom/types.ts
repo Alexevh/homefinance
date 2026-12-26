@@ -2,9 +2,8 @@
  * Kingdom of Prosperity: el ahorro y el gasto por debajo del presupuesto dan puntos, y los puntos
  * levantan un reino.
  *
- * La gamificación no conoce Home Finance: recibe un `KingdomSnapshot` y devuelve el estado del reino.
- * Hoy la pantalla usa datos de ejemplo; al integrar, un adaptador de solo lectura armará ese mismo objeto
- * con los saldos de ahorro y los presupuestos reales.
+ * La gamificación no conoce Home Finance: recibe un `KingdomSnapshot`, que arma `homeLink.ts` leyendo los
+ * saldos de ahorro y los presupuestos, y devuelve el estado del reino. Nada de esto se guarda.
  */
 import type { Cents, MonthKey } from '../domain/types';
 
@@ -18,6 +17,8 @@ export interface KingdomSnapshot {
   currency: string;
   /** Total ahorrado al cierre de cada mes. */
   savings: { month: MonthKey; total: Cents }[];
+  /** Monedas de ahorro que no se pudieron convertir por falta de tipo de cambio. */
+  excludedCurrencies: string[];
   /** Presupuesto y gasto por categoría de los meses ya cerrados. */
   budgets: { month: MonthKey; categories: { name: string; budget: Cents; spent: Cents }[] }[];
 }
