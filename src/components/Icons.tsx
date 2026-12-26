@@ -18,6 +18,9 @@ export const IconDashboard = (p: P) => (
 export const IconList = (p: P) => (
   <svg {...base(p)}><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
 );
+export const IconCastle = (p: P) => (
+  <svg {...base(p)}><path d="M4 21V8h3v3h3V8h4v3h3V8h3v13z" /><path d="M10 21v-4a2 2 0 0 1 4 0v4" /><path d="M12 8V3l4 1.500-4 1.500" /></svg>
+);
 export const IconHistory = (p: P) => (
   <svg {...base(p)}><path d="M3 3v18h18" /><path d="M7 15l4-4 3 3 5-6" /></svg>
 );

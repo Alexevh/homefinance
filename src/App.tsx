@@ -15,7 +15,7 @@ import { DailyHistory } from './daily/pages/DailyHistory';
 import { DailyMovements } from './daily/pages/DailyMovements';
 import { DailyRegister } from './daily/pages/DailyRegister';
 import { startDailySync } from './daily/store';
-import { ExpeditionPage } from './expedition/ExpeditionPage';
+import { KingdomPage } from './kingdom/KingdomPage';
 import { useFinanceStore } from './store/useFinanceStore';
 
 export default function App() {
@@ -59,8 +59,8 @@ export default function App() {
             <Route path="registrar" element={<DailyRegister />} />
             <Route path="movimientos" element={<DailyMovements />} />
             <Route path="historial" element={<DailyHistory />} />
-            <Route path="expedicion" element={<ExpeditionPage />} />
           </Route>
+          <Route path="reino" element={<KingdomPage />} />
           <Route path="importar" element={<ImportPage />} />
           <Route path="historial" element={<HistoryPage />} />
           <Route path="presupuestos" element={<BudgetsPage />} />

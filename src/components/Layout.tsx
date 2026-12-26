@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useFinanceStore } from '../store/useFinanceStore';
-import { IconCalendar, IconDashboard, IconHistory, IconList, IconPlus, IconRepeat, IconSettings, IconTag, IconTarget } from './Icons';
+import { IconCalendar, IconCastle, IconDashboard, IconHistory, IconList, IconPlus, IconRepeat, IconSettings, IconTag, IconTarget } from './Icons';
 import { BackupBanner } from './Backup';
 import { MislabeledBanner } from './CurrencyDialogs';
 import { OperationFormDialog } from './OperationForm';
@@ -9,6 +9,7 @@ const NAV = [
   { to: '/', label: 'Inicio', icon: IconDashboard, end: true },
   { to: '/movimientos', label: 'Movimientos', icon: IconList, short: 'Movim.' },
   { to: '/diario', label: 'Gastos diarios', icon: IconCalendar, short: 'Diario' },
+  { to: '/reino', label: 'Reino', icon: IconCastle },
   { to: '/historial', label: 'Historial', icon: IconHistory },
   { to: '/presupuestos', label: 'Presupuestos', icon: IconTarget, short: 'Presup.' },
   { to: '/fijos', label: 'Gastos fijos', icon: IconRepeat, short: 'Fijos' },

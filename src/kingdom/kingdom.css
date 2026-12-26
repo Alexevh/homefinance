@@ -1,0 +1,60 @@
+.kingdom-frame { overflow-x: auto; border-radius: var(--radius); border: 1px solid var(--border); box-shadow: var(--shadow); background: #7fb8dd; }
+.kingdom-scene { display: block; width: 100%; min-width: 900px; height: auto; }
+
+.kingdom-clouds { fill: #fff; opacity: 0.85; animation: kingdom-drift 60s ease-in-out infinite alternate; }
+@keyframes kingdom-drift { to { transform: translateX(120px); } }
+@media (prefers-reduced-motion: reduce) { .kingdom-clouds { animation: none; } }
+
+.kingdom-road path { fill: none; stroke-linecap: round; }
+.kingdom-road .edge { stroke: #a9844f; stroke-width: 25; }
+.kingdom-road .bed { stroke: #dcbf8a; stroke-width: 20; }
+.kingdom-road.paved .edge { stroke: #7d7682; }
+.kingdom-road.paved .bed { stroke: #cbc3c4; }
+.kingdom-road .stones { stroke: #8f8792; stroke-width: 11; stroke-dasharray: 2 13; stroke-linecap: butt; }
+
+.kingdom-spot { cursor: pointer; }
+.kingdom-spot:hover { filter: brightness(1.07) drop-shadow(0 0 5px #fff6c9); }
+
+.kingdom-scaffold { fill: #c08a52; stroke: #3d2b35; stroke-width: 1.5; }
+.kingdom-scaffold path { fill: none; stroke: #6d4629; stroke-width: 4.5; }
+.kingdom-scaffold .brace { stroke-width: 2.5; }
+.kingdom-scaffold .rope { stroke: #3d2b35; stroke-width: 1.5; }
+
+.kingdom-plaque { cursor: pointer; outline: none; opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+.kingdom-plaque path { fill: #fbf0d3; stroke: #3d2b35; stroke-width: 2; }
+.kingdom-plaque text { text-anchor: middle; font-size: 20px; font-weight: 600; fill: #3d2b35; }
+.kingdom-plaque.always { opacity: 0.92; pointer-events: auto; }
+.kingdom-plaque.selected, .kingdom-plaque:focus-visible { opacity: 1; }
+.kingdom-plaque.selected path, .kingdom-plaque:focus-visible path { fill: #ffd772; }
+.kingdom-scene:has([data-place='castle']:hover) .kingdom-plaque[data-place='castle'],
+.kingdom-scene:has([data-place='treasury']:hover) .kingdom-plaque[data-place='treasury'],
+.kingdom-scene:has([data-place='village']:hover) .kingdom-plaque[data-place='village'],
+.kingdom-scene:has([data-place='library']:hover) .kingdom-plaque[data-place='library'],
+.kingdom-scene:has([data-place='arcane']:hover) .kingdom-plaque[data-place='arcane'],
+.kingdom-scene:has([data-place='beacon']:hover) .kingdom-plaque[data-place='beacon'],
+.kingdom-scene:has([data-place='granary']:hover) .kingdom-plaque[data-place='granary'],
+.kingdom-scene:has([data-place='dock']:hover) .kingdom-plaque[data-place='dock'],
+.kingdom-scene:has([data-place='market']:hover) .kingdom-plaque[data-place='market'],
+.kingdom-scene:has([data-place='fountain']:hover) .kingdom-plaque[data-place='fountain'],
+.kingdom-scene:has([data-place='forge']:hover) .kingdom-plaque[data-place='forge'],
+.kingdom-scene:has([data-place='gatehouse']:hover) .kingdom-plaque[data-place='gatehouse'] { opacity: 1; }
+
+.kingdom-detail { display: grid; grid-template-columns: 170px 1fr; gap: 22px; align-items: center; }
+.kingdom-detail p { margin: 6px 0; }
+.kingdom-portrait { width: 100%; padding: 8px; border-radius: var(--radius-sm); background: linear-gradient(#cfe6ea 55%, #9cbf63 55%); overflow: hidden; }
+.kingdom-scenarios { max-width: 100%; overflow-x: auto; }
+.kingdom-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+.kingdom-rule .input { width: 84px; text-align: right; }
+
+.kingdom-works { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.kingdom-works button { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; height: 100%; padding: 10px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; }
+.kingdom-works button:hover { background: var(--surface-2); }
+.kingdom-works button.selected { border-color: var(--primary); background: var(--primary-soft); }
+.kingdom-works svg { width: 96px; }
+.kingdom-works button.pending svg { filter: grayscale(1); opacity: 0.4; }
+.kingdom-works button.working { border-color: var(--warning); }
+
+@media (max-width: 760px) {
+  .kingdom-detail { grid-template-columns: 1fr; }
+  .kingdom-portrait { max-width: 170px; }
+}
