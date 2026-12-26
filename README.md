@@ -24,6 +24,7 @@ Publicada en **https://alexevh.github.io/homefinance/** (se despliega automátic
 | Persistencia | `src/db/database.ts` | IndexedDB vía Dexie. Única capa que conoce el almacenamiento. |
 | Estado | `src/store/useFinanceStore.ts` | Store central (Zustand). Cada acción escribe primero en IndexedDB y después actualiza la memoria. |
 | Gastos diarios | `src/daily/` | Módulo independiente con su propia base IndexedDB (`homefinance-daily`). Solo lee de Home Finance, a través de `homeLink.ts`. |
+| Expedición | `src/expedition/` | Vista previa del sistema visual de gamificación. No lee ni guarda datos. |
 | UI | `src/components/`, `src/pages/` | React + Recharts. |
 
 ## Reglas de cálculo
@@ -57,3 +58,11 @@ Registro de consumo del mes en curso para controlar el ritmo de gasto. No genera
 - **Proyección**: promedio diario hasta hoy × días del mes.
 - **Monedas**: los importes y presupuestos de un mes están en la moneda principal; se puede registrar en la secundaria con su tipo de cambio. Si cambia la moneda principal, se pide un tipo de cambio para convertir el mes en curso; los meses cerrados conservan la suya.
 - **Respaldo**: JSON propio con versión de esquema, separado de la copia de Home Finance. Importar reemplaza todos los datos del módulo, previa confirmación.
+
+## Expedición mensual (vista previa)
+
+Pestaña de Gastos diarios con un mapa de fantasía distinto cada mes. Por ahora es solo el sistema visual: el avance se mueve a mano y no depende de los gastos.
+
+- **Recursos**: un SVG por archivo en `src/expedition/art/` (grilla de 64×64, fondo transparente). Vegetación y roca toman el color del bioma con variables CSS (`--leaf`, `--pine`, `--rock`, `--hill`). Para agregar uno, se crea el archivo y se registra en `catalog.ts`.
+- **Biomas**: colores, paisaje, nombres y destino en `biomes.ts`.
+- **Generador**: `generate.ts` es una función pura; la semilla es el mes. Cambios en el generador o en `biomes.ts` pueden alterar mapas ya vistos.

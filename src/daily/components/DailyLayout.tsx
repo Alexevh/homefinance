@@ -13,12 +13,13 @@ import '../daily.css';
 
 const TABS = [
   { to: '/diario', label: 'Dashboard', end: true },
-  { to: '/diario/registrar', label: 'Registrar gasto' },
+  { to: '/diario/registrar', label: 'Registrar' },
   { to: '/diario/movimientos', label: 'Movimientos' },
   { to: '/diario/historial', label: 'Historial' },
+  { to: '/diario/expedicion', label: 'Expedición' },
 ];
 
-/** Marco común de las cuatro secciones. */
+/** Marco común de las secciones. */
 export function DailyLayout() {
   const status = useDailyStore((s) => s.status);
   const error = useDailyStore((s) => s.error);

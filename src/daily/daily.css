@@ -24,5 +24,5 @@
   .daily-kpis > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
   .daily-kpis .badge { white-space: normal; }
   .daily-tabs { gap: 0; justify-content: space-between; }
-  .daily-tabs a { padding: 8px 5px; font-size: 0.84rem; }
+  .daily-tabs a { padding: 8px 3px; font-size: 0.8rem; }
 }
