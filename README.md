@@ -63,9 +63,10 @@ Registro de consumo del mes en curso para controlar el ritmo de gasto. No genera
 
 El ahorro y el gasto por debajo del presupuesto dan puntos, y los puntos levantan un reino.
 
-- **Puntos**: configurables ("cada X son Y puntos"), uno por fuente.
-  - El ahorro cuenta el máximo alcanzado, así que retirar no quita puntos ni permite sumarlos dos veces. Las cuentas en la moneda secundaria se convierten con la cotización de cada mes.
+- **Anual**: cada año tiene su reino, que empieza de cero en enero. No se guarda: se calcula con los datos de ese año, y los anteriores se pueden volver a ver.
+- **Puntos**: cada unidad ahorrada de la moneda principal es un punto. Lo gastado por debajo del presupuesto suma aparte, con una regla configurable ("cada X son Y puntos").
+  - El ahorro cuenta lo máximo que se superó el saldo de diciembre anterior (o el primer saldo registrado), así que retirar no quita puntos ni permite sumarlos dos veces. Las cuentas en la moneda secundaria se convierten todo el año con la misma cotización, la del comienzo.
   - El presupuesto se mira por categoría y por mes cerrado: sin presupuesto no suma, pasarse no resta, y los meses sin gastos registrados no cuentan.
-- **Obras**: lista ordenada con su costo en `rules.ts`. Los puntos completan una y siguen con la próxima.
-- **Separación**: `homeLink.ts` lee Home Finance y arma un `KingdomSnapshot`; `rules.ts` solo conoce ese resumen. No se guarda nada salvo la configuración de puntos.
+- **Obras**: lista ordenada en `rules.ts`, desde un terreno vacío. Los puntos completan una y siguen con la próxima. Los precios se calculan para que cumplir la meta de ahorro del año (configurable, 12.000 por defecto) complete el reino.
+- **Separación**: `homeLink.ts` lee Home Finance y arma un `KingdomSnapshot`; `rules.ts` solo conoce ese resumen. No se guarda nada salvo la configuración.
 - **Ilustraciones**: `src/kingdom/art/` tiene una vista por etapa y un retrato por obra, renderizados con Blender desde `tools/kingdom/` (los pasos están en `scene.py`). Si cambia el orden de las obras en `rules.ts`, hay que cambiarlo también en `scene.py` y volver a renderizar. Texturas, árboles, barco y cielo son de [Poly Haven](https://polyhaven.com) (CC0).

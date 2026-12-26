@@ -13,7 +13,7 @@
 .kingdom-detail img { width: 100%; height: auto; border-radius: var(--radius-sm); }
 
 .kingdom-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
-.kingdom-rule .input { width: 84px; text-align: right; }
+.kingdom-rule .input { width: 104px; text-align: right; }
 
 .kingdom-works { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .kingdom-works button { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; height: 100%; padding: 0 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); overflow: hidden; cursor: pointer; }

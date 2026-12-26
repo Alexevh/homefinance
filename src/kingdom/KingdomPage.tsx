@@ -3,37 +3,44 @@ import { Link } from 'react-router-dom';
 import { AmountInput } from '../components/ui';
 import { currentMonth } from '../domain/dates';
 import { formatMoneyIn } from '../domain/money';
+import type { Cents } from '../domain/types';
 import { useFinanceStore } from '../store/useFinanceStore';
 import { PLACE_NAMES, portrait } from './catalog';
-import { loadConfig, saveConfig } from './config';
-import { buildSnapshot } from './homeLink';
+import { goalFor, loadConfig, saveConfig } from './config';
+import { buildSnapshot, kingdomYears } from './homeLink';
 import { KingdomScene } from './KingdomScene';
 import { resolveKingdom } from './rules';
-import type { KingdomSnapshot, KingdomState, PlaceId, PointRule, PointsConfig, WorkState } from './types';
+import type { KingdomSnapshot, KingdomState, KingdomConfig, PlaceId, PointRule, WorkState } from './types';
 import './kingdom.css';
 
 const number = new Intl.NumberFormat('es-UY');
 const pts = (n: number) => `${number.format(n)} ${n === 1 ? 'punto' : 'puntos'}`;
 
-function useSnapshot(): KingdomSnapshot {
+function useHome() {
   const operations = useFinanceStore((s) => s.operations);
   const categories = useFinanceStore((s) => s.categories);
   const budgets = useFinanceStore((s) => s.budgets);
   const savingsAccounts = useFinanceStore((s) => s.savingsAccounts);
   const savingsSnapshots = useFinanceStore((s) => s.savingsSnapshots);
   const settings = useFinanceStore((s) => s.settings);
-  const month = currentMonth();
   return useMemo(
-    () => buildSnapshot({ operations, categories, budgets, savingsAccounts, savingsSnapshots, settings }, month),
-    [operations, categories, budgets, savingsAccounts, savingsSnapshots, settings, month],
+    () => ({ operations, categories, budgets, savingsAccounts, savingsSnapshots, settings }),
+    [operations, categories, budgets, savingsAccounts, savingsSnapshots, settings],
   );
 }
 
 export function KingdomPage() {
-  const snapshot = useSnapshot();
+  const home = useHome();
+  const today = currentMonth();
+  const years = useMemo(() => kingdomYears(home, today), [home, today]);
+  const [pickedYear, setPickedYear] = useState<number | null>(null);
+  const year = pickedYear ?? years[0];
+  const past = year < years[0];
+  const snapshot = useMemo(() => buildSnapshot(home, year, today), [home, year, today]);
   const [config, setConfig] = useState(loadConfig);
   const [picked, setPicked] = useState<string | null>(null);
-  const state = useMemo(() => resolveKingdom(snapshot, config), [snapshot, config]);
+  const goal = goalFor(config, year);
+  const state = useMemo(() => resolveKingdom(snapshot, goal, config.underBudget), [snapshot, goal, config.underBudget]);
   // Mientras no se elija una obra, se muestra la que está en curso.
   const selected = state.works.find((w) => w.work.id === picked) ?? state.current ?? state.works[state.works.length - 1];
   const scroller = useRef<HTMLDivElement>(null);
@@ -44,7 +51,7 @@ export function KingdomPage() {
     if (el) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
   }, []);
 
-  function updateConfig(next: PointsConfig) {
+  function updateConfig(next: KingdomConfig) {
     setConfig(next);
     saveConfig(next);
   }
@@ -60,14 +67,29 @@ export function KingdomPage() {
       <div className="page-header">
         <div>
           <h1>{state.rank}</h1>
-          <p className="subtitle">{pts(state.points.total)}</p>
+          <p className="subtitle">Reino de {year} · {pts(state.points.total)}</p>
         </div>
+        {years.length > 1 && (
+          <select
+            className="select"
+            style={{ width: 'auto' }}
+            aria-label="Año del reino"
+            value={year}
+            onChange={(e) => {
+              setPickedYear(Number(e.target.value));
+              setPicked(null);
+            }}
+          >
+            {years.map((y) => <option key={y} value={y}>{y}</option>)}
+          </select>
+        )}
       </div>
       <div className="stack">
-        {!snapshot.savings.length && !snapshot.budgets.length && (
+        {state.points.total === 0 && !past && (
           <div className="alert info">
             <div>
-              Tu reino crece con los saldos de ahorro que cargues en <Link to="/">Inicio</Link> y con lo que gastes por debajo de tus{' '}
+              Cada año el reino empieza de cero. Crece con lo que ahorres durante {year}, según los saldos que cargues en{' '}
+              <Link to="/">Inicio</Link>, y con lo que gastes por debajo de tus{' '}
               <Link to="/presupuestos">presupuestos</Link> en los meses cerrados.
             </div>
           </div>
@@ -75,8 +97,8 @@ export function KingdomPage() {
         <div className="kingdom-frame" ref={scroller}>
           <KingdomScene state={state} selected={selected.work.place} onSelect={pickPlace} />
         </div>
-        <WorkDetail shown={selected} state={state} />
-        <PointsCard state={state} snapshot={snapshot} config={config} onChange={updateConfig} />
+        <WorkDetail shown={selected} state={state} past={past} />
+        <PointsCard key={year} year={year} goal={goal} state={state} snapshot={snapshot} config={config} onChange={updateConfig} />
         <div className="card">
           <div className="card-header"><h2>Obras del reino</h2><span className="hint">Se construyen en este orden</span></div>
           <ol className="kingdom-works">
@@ -87,7 +109,7 @@ export function KingdomPage() {
                   <button className={status} aria-pressed={selected === w} onClick={() => setPicked(w.work.id)}>
                     <img src={portrait(w.work.id)} width={320} height={320} loading="lazy" alt="" />
                     <strong>{w.work.name}</strong>
-                    <span className="small muted">{status === 'done' ? 'Construido' : status === 'working' ? `Faltan ${pts(w.remaining)}` : pts(w.work.cost)}</span>
+                    <span className="small muted">{status === 'done' ? 'Construido' : status === 'working' ? `${past ? 'Faltaron' : 'Faltan'} ${pts(w.remaining)}` : pts(w.work.cost)}</span>
                   </button>
                 </li>
               );
@@ -99,28 +121,36 @@ export function KingdomPage() {
   );
 }
 
-function WorkDetail({ shown, state }: { shown: WorkState; state: KingdomState }) {
+function WorkDetail({ shown, state, past }: { shown: WorkState; state: KingdomState; past: boolean }) {
   const { work, remaining } = shown;
   const status = remaining === 0 ? 'done' : shown === state.current ? 'working' : 'pending';
   // Primero hay que completar las obras anteriores.
+  const levels = state.works.filter((w) => w.work.place === work.place).length;
   const missing = state.works.slice(0, state.works.indexOf(shown) + 1).reduce((s, w) => s + w.remaining, 0);
   return (
     <div className="card kingdom-detail" aria-live="polite">
       <img className={status} src={portrait(work.id)} width={320} height={320} alt="" />
       <div>
-        {work.level && <p className="small muted">{PLACE_NAMES[work.place]} · nivel {work.level} de 4</p>}
+        {work.level && <p className="small muted">{PLACE_NAMES[work.place]} · nivel {work.level} de {levels}</p>}
         <h2>{work.name}</h2>
         <p>
           {status === 'done' && 'Construido. Ya es parte de tu reino.'}
-          {status === 'working' && <>En obra. Faltan <strong>{pts(remaining)}</strong> de {number.format(work.cost)} para terminar.</>}
-          {status === 'pending' && <>Faltan <strong>{pts(missing)}</strong> para terminar esta obra, contando las anteriores.</>}
+          {status === 'working' && <>{past ? 'Quedó en obra: faltaron' : 'En obra. Faltan'} <strong>{pts(remaining)}</strong> de {number.format(work.cost)} para terminar.</>}
+          {status === 'pending' && <>{past ? 'Faltaron' : 'Faltan'} <strong>{pts(missing)}</strong> para terminar esta obra, contando las anteriores.</>}
         </p>
       </div>
     </div>
   );
 }
 
-function PointsCard({ state, snapshot, config, onChange }: { state: KingdomState; snapshot: KingdomSnapshot; config: PointsConfig; onChange: (c: PointsConfig) => void }) {
+function PointsCard({ year, goal, state, snapshot, config, onChange }: {
+  year: number;
+  goal: Cents;
+  state: KingdomState;
+  snapshot: KingdomSnapshot;
+  config: KingdomConfig;
+  onChange: (c: KingdomConfig) => void;
+}) {
   const { currency, excludedCurrencies } = snapshot;
   const { savings, underBudget } = state.points;
   return (
@@ -129,16 +159,22 @@ function PointsCard({ state, snapshot, config, onChange }: { state: KingdomState
       <div className="grid grid-2">
         <div>
           <h3>Ahorro</h3>
-          <Rule id="savings" rule={config.savings} currency={currency} onChange={(r) => onChange({ ...config, savings: r })} />
-          <p className="small muted">Máximo ahorrado: {formatMoneyIn(savings.amount, currency)} → {pts(savings.points)}. Retirar ahorros no quita puntos.</p>
+          <div className="kingdom-rule">
+            <span>Meta de {year}: {currency}</span>
+            <AmountInput value={goal} ariaLabel="Meta de ahorro anual" onChange={(v) => v && onChange({ ...config, goals: { ...config.goals, [year]: v } })} />
+          </div>
+          <p className="small muted">
+            Cada {currency} 1 ahorrado es 1 punto, y al llegar a la meta completás el reino: los precios de las obras se calculan solos.
+          </p>
+          <p className="small muted">Ahorrado en el año, sobre lo que ya tenías: {formatMoneyIn(savings.amount, currency)} → {pts(savings.points)}. Retirar ahorros no quita puntos.</p>
           {excludedCurrencies.length > 0 && <p className="small muted">Sin contar las cuentas en {excludedCurrencies.join(', ')}: falta el tipo de cambio.</p>}
         </div>
         <div>
           <h3>Gastar menos que el presupuesto</h3>
-          <Rule id="budget" rule={config.underBudget} currency={currency} onChange={(r) => onChange({ ...config, underBudget: r })} />
+          <BudgetRule rule={config.underBudget} currency={currency} onChange={(r) => onChange({ ...config, underBudget: r })} />
           <p className="small muted">
-            Por debajo en meses cerrados: {formatMoneyIn(underBudget.amount, currency)} → {pts(underBudget.points)}. Solo categorías con
-            presupuesto; pasarse no resta.
+            Por debajo en los meses cerrados del año: {formatMoneyIn(underBudget.amount, currency)} → {pts(underBudget.points)}. Solo categorías
+            con presupuesto; pasarse no resta.
           </p>
         </div>
       </div>
@@ -146,18 +182,18 @@ function PointsCard({ state, snapshot, config, onChange }: { state: KingdomState
   );
 }
 
-function Rule({ id, rule, currency, onChange }: { id: string; rule: PointRule; currency: string; onChange: (r: PointRule) => void }) {
+function BudgetRule({ rule, currency, onChange }: { rule: PointRule; currency: string; onChange: (r: PointRule) => void }) {
   const [points, setPoints] = useState(String(rule.points));
   const valid = /^\d{1,6}$/.test(points);
   return (
     <div className="kingdom-rule">
       <span>Cada {currency}</span>
-      <AmountInput value={rule.every} ariaLabel={`Importe por tanda (${id === 'savings' ? 'ahorro' : 'presupuesto'})`} onChange={(v) => v && onChange({ ...rule, every: v })} />
+      <AmountInput value={rule.every} ariaLabel="Importe por debajo del presupuesto" onChange={(v) => v && onChange({ ...rule, every: v })} />
       <span>son</span>
       <input
         className={`input${valid ? '' : ' invalid'}`}
         inputMode="numeric"
-        aria-label={`Puntos por tanda (${id === 'savings' ? 'ahorro' : 'presupuesto'})`}
+        aria-label="Puntos por gastar menos"
         value={points}
         onChange={(e) => {
           setPoints(e.target.value);

@@ -9,22 +9,43 @@ import type { KingdomSnapshot } from './types';
 const earliest = (months: MonthKey[]) => months.reduce<MonthKey | null>((min, m) => (min && min <= m ? min : m), null);
 const range = (from: MonthKey | null, to: MonthKey) => (from && from <= to ? monthRange(from, to) : []);
 
-export function buildSnapshot(data: Omit<AppData, 'monthBalances' | 'fixedExpenses'>, today: MonthKey): KingdomSnapshot {
+type HomeData = Omit<AppData, 'monthBalances' | 'fixedExpenses'>;
+
+const firstBudget = (d: HomeData) => earliest(d.budgets.filter((b) => b.amount > 0).map((b) => b.month));
+const firstSaving = (d: HomeData) => earliest(d.savingsSnapshots.map((s) => s.month));
+
+/** Años con reino, del actual hacia atrás. */
+export function kingdomYears(data: HomeData, today: MonthKey): number[] {
+  const current = Number(today.slice(0, 4));
+  const first = earliest([firstBudget(data), firstSaving(data)].filter((m) => m !== null));
+  const from = first ? Math.min(current, Number(first.slice(0, 4))) : current;
+  return Array.from({ length: current - from + 1 }, (_, i) => current - i);
+}
+
+/** Resumen de un año. Cada año tiene su propio reino, que empieza de cero. */
+export function buildSnapshot(data: HomeData, year: number, today: MonthKey): KingdomSnapshot {
   const { operations, categories, budgets, savingsAccounts, savingsSnapshots, settings } = data;
   const { currency, secondaryCurrency, lastRate } = settings;
 
-  // Cada mes se convierte con la cotización de entonces: si después sube el dólar, lo ya ganado no baja.
-  const rates = rateHistory(operations, currency, secondaryCurrency);
-  const rateIn = (month: MonthKey) => rates.filter((r) => monthOf(r.date) <= month).pop()?.rate ?? rates[0]?.rate ?? lastRate;
+  const january = `${year}-01`;
+  const december = `${year}-12`;
+  const yearEnd = `${year - 1}-12`;
+  const since = (first: MonthKey | null, from: MonthKey) => first && (first > from ? first : from);
+  const until = (last: MonthKey) => (last < december ? last : december);
 
-  const savings = range(earliest(savingsSnapshots.map((s) => s.month)), today).map((month) => {
+  // Todo el año se convierte con la cotización del comienzo: que se mueva el dólar no es ahorrar ni gastar ahorros.
+  const rates = rateHistory(operations, currency, secondaryCurrency);
+  const rate = rates.filter((r) => monthOf(r.date) <= yearEnd).pop()?.rate ?? rates[0]?.rate ?? lastRate;
+
+  // Arranca en diciembre anterior (o en el primer saldo registrado): es el punto de partida del año.
+  const savings = range(since(firstSaving(data), yearEnd), until(today)).map((month) => {
     // Una cuenta eliminada cuenta hasta su último saldo; después, esa plata puede estar en otra cuenta.
     const open = savingsAccounts.filter((a) => !a.archived || savingsSnapshots.some((s) => s.accountId === a.id && s.month >= month));
-    const { total, excluded } = savingsTotal(open.map((a) => accountStatus(a, savingsSnapshots, month)), currency, secondaryCurrency, rateIn(month));
+    const { total, excluded } = savingsTotal(open.map((a) => accountStatus(a, savingsSnapshots, month)), currency, secondaryCurrency, rate);
     return { month, total, excluded };
   });
 
-  const closed = range(earliest(budgets.filter((b) => b.amount > 0).map((b) => b.month)), addMonths(today, -1))
+  const closed = range(since(firstBudget(data), january), until(addMonths(today, -1)))
     // Un mes sin gastos registrados no es un mes de ahorro: es un mes sin datos.
     .filter((month) => monthlyTotals(operations, [month])[0].expense > 0);
 

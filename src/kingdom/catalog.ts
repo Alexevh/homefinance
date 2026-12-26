@@ -12,9 +12,10 @@ export const PLACE_NAMES: Record<PlaceId, string> = {
   arcane: 'Torre arcana',
   beacon: 'Faro',
   granary: 'Granero',
-  dock: 'Muelle',
+  dock: 'Puerto',
+  fields: 'Sembrados',
   market: 'Mercado',
-  fountain: 'Fuente de la plaza',
+  fountain: 'Plaza',
   forge: 'Herrería',
   gatehouse: 'Puerta de la muralla',
 };
@@ -29,6 +30,7 @@ export const ZONES: Record<PlaceId, [number, number, number, number]> = {
   beacon: [1375, 380, 1505, 612],
   granary: [990, 560, 1200, 705],
   dock: [1210, 612, 1485, 840],
+  fields: [30, 785, 450, 868],
   market: [535, 630, 740, 795],
   fountain: [470, 740, 590, 846],
   forge: [1068, 705, 1205, 830],
@@ -41,5 +43,5 @@ export function sceneArt({ works, current }: Pick<KingdomState, 'works' | 'curre
   return url(`s${String(done).padStart(2, '0')}${current ? (current.progress < 0.4 ? 'a' : 'b') : ''}`);
 }
 
-/** Retrato de una obra terminada, o del estado inicial de un lugar (`castle-1`). */
+/** Retrato de una obra terminada. */
 export const portrait = (id: string) => url(`p-${id}`);

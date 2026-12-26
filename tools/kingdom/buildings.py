@@ -200,6 +200,19 @@ def house(seed):
 
 def fountain():
     b = Kit()
+    # Plaza empedrada con bancos y faroles
+    b.cyl(0, 0, -2, 8.6, 8.6, 2.12, 'trim', 48)
+    b.cyl(0, 0, .12, 8.1, 8.1, .06, 'cobble', 48)
+    for i in range(6):
+        a = 60 * i + 30
+        with b.at(0, 0, .18, a):
+            b.box(0, -7.1, .45, 2.4, .7, .14, 'planks')
+            for s in (-.9, .9):
+                b.box(s, -7.1, 0, .25, .6, .45, 'trim')
+            if i % 2 == 0:
+                b.box(3.7, -6.6, 0, .18, .18, 3.4, 'iron')
+                b.box(3.7, -6.6, 3.4, .5, .5, .7, 'glow')
+                b.hip(3.7, -6.6, 4.1, .5, .5, .4, 'iron', .1)
     b.cyl(0, 0, -.6, 5.6, 5.6, .9, 'trim', 40)
     b.lathe(0, 0, .3, [(4.7, 0), (4.7, 1.3), (4.9, 1.5), (4.3, 1.5), (4.2, .5)], 'marble', 40)
     b.cyl(0, 0, .3, 4.25, 4.25, .95, 'poolwater', 40)
@@ -570,7 +583,37 @@ def scaffold(w, d, z0, z1, crane=True):
     return b
 
 
-def wheat(w, d, seed=0):
+def rowboat():
+    b = Kit()
+    n = 8
+    def side(i, s, k):
+        t = -1 + 2 * i / n
+        w = 1.05 * math.sqrt(max(0, 1 - t * t)) * k
+        return (t * 3 * (.8 + .2 * k), s * w, .25 + .55 * k + .3 * t * t * k)
+    for i in range(n):
+        for s in (-1, 1):
+            q = [side(i, s, 1), side(i + 1, s, 1), side(i + 1, s, .3), side(i, s, .3)]
+            b.poly(q if s > 0 else q[::-1], 'planks')
+            b.beam(side(i, s, 1), side(i + 1, s, 1), .13, 'beam')
+        b.poly([side(i, -1, .3), side(i + 1, -1, .3), side(i + 1, 1, .3), side(i, 1, .3)], 'planks')
+    for x in (-1.2, 1):
+        b.box(x, 0, .6, .45, 1.8, .1, 'planks')
+    b.beam((-1.5, -.5, .8), (1.9, .5, .95), .09, 'log')
+    return b
+
+
+def scarecrow():
+    b = Kit()
+    b.box(0, 0, -.5, .16, .16, 3.3, 'log')
+    b.box(0, 0, 1.9, 2.4, .13, .13, 'log')
+    b.box(0, 0, 1.2, .8, .4, 1, 'red')
+    b.lathe(0, 0, 2.3, [(0, 0), (.3, .2), (.3, .5), (0, .7)], 'cloth', 10)
+    b.cyl(0, 0, 2.85, .65, .6, .07, 'hay', 14)
+    b.cyl(0, 0, 2.9, .33, .1, .5, 'hay', 14)
+    return b
+
+
+def wheat(w, d, seed=0, grow=1.0):
     b = Kit()
     r = random.Random(seed)
     rows = round(d / .75)
@@ -578,7 +621,7 @@ def wheat(w, d, seed=0):
         y = -d / 2 + j * .75
         for i in range(round(w / .16)):
             x = -w / 2 + i * .16 + r.uniform(-.06, .06)
-            yy, h, a = y + r.uniform(-.16, .16), r.uniform(.75, 1.15), r.uniform(0, 3.1)
+            yy, h, a = y + r.uniform(-.16, .16), r.uniform(.75, 1.15) * grow, r.uniform(0, 3.1)
             c, s = .07 * math.cos(a), .07 * math.sin(a)
             b.poly([(x - c, yy - s, -.2), (x + c, yy + s, -.2), (x + c + r.uniform(-.2, .2), yy + s, h), (x - c, yy - s + r.uniform(-.1, .1), h)], 'wheat' if r.random() < .7 else 'hay')
     return b

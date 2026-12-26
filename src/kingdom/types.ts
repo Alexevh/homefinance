@@ -8,14 +8,14 @@
 import type { Cents, MonthKey } from '../domain/types';
 
 /** Construcciones que se levantan de cero. */
-export type BuildingId = 'granary' | 'dock' | 'forge' | 'library' | 'arcane' | 'market' | 'fountain' | 'beacon' | 'gatehouse';
-/** Lugares que existen desde el comienzo y se amplían por niveles. */
-export type LandmarkId = 'castle' | 'treasury' | 'village';
+export type BuildingId = 'fields' | 'granary' | 'forge' | 'library' | 'arcane' | 'market' | 'fountain' | 'beacon' | 'gatehouse';
+/** Lugares que se amplían por niveles. */
+export type LandmarkId = 'castle' | 'treasury' | 'village' | 'dock';
 export type PlaceId = BuildingId | LandmarkId;
 
 export interface KingdomSnapshot {
   currency: string;
-  /** Total ahorrado al cierre de cada mes. */
+  /** Total ahorrado al cierre de cada mes del año. El primero es el punto de partida: lo que ya había. */
   savings: { month: MonthKey; total: Cents }[];
   /** Monedas de ahorro que no se pudieron convertir por falta de tipo de cambio. */
   excludedCurrencies: string[];
@@ -29,8 +29,9 @@ export interface PointRule {
   points: number;
 }
 
-export interface PointsConfig {
-  savings: PointRule;
+export interface KingdomConfig {
+  /** Meta de ahorro por año, en la moneda principal. */
+  goals: Record<number, Cents>;
   underBudget: PointRule;
 }
 
@@ -46,7 +47,9 @@ export interface Points {
 }
 
 /** Una obra: levantar un edificio o ampliar un lugar hasta un nivel. */
-export type Work = { id: string; name: string; cost: number } & ({ place: BuildingId; level?: undefined } | { place: LandmarkId; level: number });
+type WorkBase = { id: string; name: string } & ({ place: BuildingId; level?: undefined } | { place: LandmarkId; level: number });
+export type Plan = WorkBase & { share: number };
+export type Work = WorkBase & { cost: number };
 
 export interface WorkState {
   work: Work;
@@ -62,5 +65,4 @@ export interface KingdomState {
   works: WorkState[];
   /** La obra en curso; null si el reino está completo. */
   current: WorkState | null;
-  levels: Record<LandmarkId, number>;
 }

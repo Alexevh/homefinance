@@ -8,7 +8,7 @@ Renderiza las ilustraciones del Reino con Blender (Cycles).
 Renderiza al doble del tamaño final: al reducir se limpia el ruido del follaje.
 
 Escenas: sNNa / sNNb = NN obras terminadas y la siguiente recién empezada / avanzada; s18 = reino completo.
-Retratos: p-<obra> y p-castle-1, p-treasury-1, p-village-1 para el estado inicial.
+Retratos: p-<obra>.
 """
 import argparse, math, os, random, sys
 import bpy
@@ -23,20 +23,22 @@ ap = argparse.ArgumentParser()
 ap.add_argument('assets')
 ap.add_argument('out')
 ap.add_argument('--only', default='')
-ap.add_argument('--samples', type=int, default=64)
+ap.add_argument('--samples', type=int, default=32)
 ap.add_argument('--scale', type=int, default=200)
 args = ap.parse_args(sys.argv[sys.argv.index('--') + 1:])
 kit.ASSETS = os.path.abspath(args.assets)
 args.out = os.path.abspath(args.out)
 
 # Mismo orden que WORKS en src/kingdom/rules.ts.
-WORKS = ['fountain', 'granary', 'village-2', 'market', 'castle-2', 'dock', 'treasury-2', 'forge', 'beacon', 'village-3',
-         'gatehouse', 'castle-3', 'library', 'treasury-3', 'village-4', 'treasury-4', 'arcane', 'castle-4']
+WORKS = ['castle-1', 'village-1', 'fountain', 'fields', 'granary', 'village-2', 'market', 'castle-2',
+         'treasury-1', 'dock-1', 'forge', 'village-3', 'dock-2', 'treasury-2', 'gatehouse', 'beacon', 'castle-3',
+         'library', 'treasury-3', 'village-4', 'dock-3', 'arcane', 'treasury-4', 'castle-4']
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 
 # ---------- Materiales ----------
+pbr('cobble', 'cobblestone_floor_08', 4, sat=.7, val=1.2)
 pbr('stone', 'castle_wall_slates', 6, (1.0, .96, .9), .75, 1.75)
 pbr('darkstone', 'castle_wall_slates', 6, (.62, .62, .78), .6, 1.2)
 pbr('trim', 'marble_01', 5, (.92, .88, .82), .5, 1.1)
@@ -235,7 +237,10 @@ def ground_mat():
     def hsv(c, h=.5, s=1.0, v=1.0):
         return n('ShaderNodeHueSaturation', {'Hue': h, 'Saturation': s, 'Value': v, 'Color': c}).outputs[0]
     mask = n('ShaderNodeSeparateColor', {0: n('ShaderNodeVertexColor', layer_name='mask').outputs[0]})
-    road, dirt = mask.outputs[0], mask.outputs[1]
+    # Los caminos y la tierra pisada aparecen a medida que se puebla el reino.
+    trails, settled = n('ShaderNodeValue', name='trails'), n('ShaderNodeValue', name='settled')
+    road = n.math('MULTIPLY', mask.outputs[0], trails.outputs[0])
+    dirt = n.math('MULTIPLY', mask.outputs[1], settled.outputs[0])
     z = n('ShaderNodeSeparateXYZ', {0: pos}).outputs[2]
     slope = n('ShaderNodeSeparateXYZ', {0: geo.outputs['Normal']}).outputs[2]
 
@@ -260,10 +265,10 @@ def ground_mat():
     col = n.mix(snow, col, (.86, .9, .97, 1))
     bump = n('ShaderNodeBump', {'Strength': .75, 'Distance': .4, 'Height': n.math('ADD', noise_(1.3, 10.0), n.math('MULTIPLY', n.math('MULTIPLY', tex('cobblestone_floor_08', 'rough', 5), road), -1.0))}).outputs[0]
     finish(n, n('ShaderNodeBsdfPrincipled', {'Base Color': col, 'Roughness': .92, 'Specular IOR Level': .2, 'Normal': bump}))
-    return paved
+    return paved, trails, settled
 
 
-PAVED = ground_mat()
+PAVED, TRAILS, SETTLED = ground_mat()
 terrain('near', -250, 190, -75, 200, .9, True)
 terrain('far', -900, 900, 196, 1100, 5, False)
 
@@ -466,14 +471,31 @@ for name in ('granary', 'dock', 'forge', 'market', 'fountain', 'gatehouse', 'lib
         sx, sy = x - 9, y + 3
         stages(name, o, sx, sy, 0, size, z)
         plots[name] = [put(B.plot(9, 8).obj('plot-dock'), sx, sy, 0)]
-        ship = append('dutch_ship_medium', None)
-        for s in ship:
-            scene.collection.objects.link(s)
-            s.matrix_world = Matrix.Translation((x + 23.5, y - 2, .2)) @ Matrix.Rotation(math.radians(172), 4, 'Z') @ Matrix.Scale(.98, 4)
+        hull = append('dutch_ship_medium', None)
+        fleet = []  # por barco: casco, aparejo y velas
+        for i, (bx, by, brot, bs) in enumerate(((x + 23.5, y - 2, 172, .98), (80, 27, 205, .95), (92, 41, 150, .95))):
+            parts = []
+            for kind in ('hull', 'rigging', 'sails'):
+                src = next(o for o in hull if kind in o.name)
+                s = bpy.data.objects.new(f'ship{i}-{kind}', src.data)
+                scene.collection.objects.link(s)
+                s.matrix_world = Matrix.Translation((bx, by, .2)) @ Matrix.Rotation(math.radians(brot), 4, 'Z') @ Matrix.Scale(bs, 4)
+                parts.append(s)
+            fleet.append(parts)
+        boats = [put(B.rowboat().obj(f'boat{i}'), x + bx, y + by, brot, .55) for i, (bx, by, brot) in enumerate(((3.5, -9, 12), (8.5, 1.8, -20), (19.5, 9, 80)))]
         barrels = [b for i, (bx, by) in enumerate(((13, -7), (14, -7.6), (13.4, 3), (2, -4.8), (-3, -1))) for b in prop('wine_barrel_01', x + bx, y + by, 1.5, i, z + (.4 if bx > -5 else 0))]
         crates = [c for i, (bx, by) in enumerate(((15.8, 1), (15.6, 4.2), (5, -2), (-2, -7.5))) for c in prop('wooden_crate_01', x + bx, y + by, 2.4, i * .7, z + (.4 if by > -7 else 0))]
-        objs[name] += ship + barrels + crates
-        partial[name, 'b'] = partial[name, 'b'] + barrels
+        objs['dock-1'] = objs.pop(name) + boats + barrels
+        objs['dock-2'] = objs['dock-1'] + crates + fleet[0]
+        objs['dock-3'] = objs['dock-2'] + fleet[1] + fleet[2]
+        plots['dock-1'] = plots.pop(name)
+        for t in 'ab':
+            partial['dock-1', t] = partial.pop((name, t))
+        # Los barcos se arman a flote: primero el casco, después los mástiles y las velas.
+        partial['dock-2', 'a'] = objs['dock-1'] + crates[:3] + fleet[0][:1]
+        partial['dock-2', 'b'] = objs['dock-1'] + crates + fleet[0][:2]
+        partial['dock-3', 'a'] = objs['dock-2'] + fleet[1][:2]
+        partial['dock-3', 'b'] = objs['dock-2'] + fleet[1] + fleet[2][:2]
     else:
         stages(name, o, x, y, rot, size, z)
         plots[name] = [put(B.plot(min(size[0], 15), min(size[1], 11)).obj('plot-' + name), x, y, rot)]
@@ -484,12 +506,12 @@ cx, cy = CASTLE
 cz = height(cx, cy)
 for lv in range(1, 5):
     objs[f'castle-{lv}'] = [put(B.castle(lv).obj(f'castle-{lv}'), cx, cy, 0, cz - .4)]
-for lv in range(2, 5):
+for lv in range(1, 5):
     work = f'castle-{lv}'
-    size = {2: (26, 22), 3: (66, 40), 4: (28, 24)}[lv]
-    old = objs[f'castle-{lv - 1}']
-    dy = {2: 3, 3: 1, 4: 4}[lv]
-    for tag, f in (('a', .1), ('b', .42)):
+    size = {1: (17, 15), 2: (26, 22), 3: (66, 40), 4: (28, 24)}[lv]
+    old = objs[f'castle-{lv - 1}'] if lv > 1 else []
+    dy = {1: 2, 2: 3, 3: 1, 4: 4}[lv]
+    for tag, f in (('a', .1), ('b', .42 if lv > 1 else .6)):
         new = cut(objs[work][0], top_of(objs[work][0]) * f, f'{work}-{tag}')
         # El castillo anterior sigue en pie; al ampliarlo se lo encoge apenas para que las caras no coincidan.
         s = put(B.scaffold(*size, 0, max(5, top_of(objs[work][0]) * f), lv != 3).obj(f'scaffold-{work}-{tag}'), cx, cy + dy, 0, cz)
@@ -508,18 +530,20 @@ for lv in range(1, 5):
             w = Matrix.Rotation(math.radians(trot), 4, 'Z') @ Vector((s * (4.6 + lv * .7), -[0, 0, 10, 12, 14][lv] + (i // 2) * -1.5, 0))
             group += prop('treasure_chest', tx + w.x, ty + w.y, 2.6, math.radians(trot + s * 14), tz + .1)
     objs[f'treasury-{lv}'] = group
-for lv in range(2, 5):
+objs['treasury-0'] = objs['treasury-1'][1:]  # el peñasco, todavía sin excavar
+for lv in range(1, 5):
     for tag, f in (('a', .3), ('b', .8)):
         s = put(B.scaffold(13 + lv * 2, 15 + lv, 0, 13 * f).obj(f'scaffold-treasury-{lv}-{tag}'), tx, ty, trot, tz)
-        partial[f'treasury-{lv}', tag] = objs[f'treasury-{lv - 1}'] + [s]
+        partial[f'treasury-{lv}', tag] = objs[f'treasury-{lv - 1}'] + [s] + ([cut(objs['treasury-1'][0], 5.5 * f, 'portal-' + tag)] if lv == 1 else [])
 
 houses = []
 for x, y, rot, seed in HOUSES:
     houses.append(put(B.house(seed).obj(f'house-{seed}'), x, y, rot))
 for lv in range(1, 5):
     objs[f'village-{lv}'] = houses[:HOUSES_BY_LEVEL[lv - 1]]
-for lv in range(2, 5):
-    new = list(zip(HOUSES, houses))[HOUSES_BY_LEVEL[lv - 2]:HOUSES_BY_LEVEL[lv - 1]]
+objs['village-0'] = objs['castle-0'] = objs['dock-0'] = []
+for lv in range(1, 5):
+    new = list(zip(HOUSES, houses))[HOUSES_BY_LEVEL[lv - 2] if lv > 1 else 0:HOUSES_BY_LEVEL[lv - 1]]
     for tag, f in (('a', .3), ('b', .62)):
         group = []
         for (x, y, rot, _), o in new:
@@ -528,18 +552,25 @@ for lv in range(2, 5):
         partial[f'village-{lv}', tag] = objs[f'village-{lv - 1}'] + group
 
 # Sembrados
-for x, y, w, d, rot, lv in ((-59, -12, 24, 13, 6, 1), (-35, -17, 5, 8, 6, 2)):
-    o = B.wheat(w, d, lv).obj(f'wheat-{lv}')
-    for v in o.data.vertices:
-        p = Matrix.Rotation(math.radians(rot), 4, 'Z') @ v.co + Vector((x, y, 0))
-        v.co = (p.x, p.y, v.co.z + height(p.x, p.y))
+for tag, grow in (('a', .22), ('b', .55), ('', 1)):
+    group = []
+    for x, y, w, d, rot, lv in ((-59, -12, 24, 13, 6, 1), (-35, -17, 5, 8, 6, 2)):
+        o = B.wheat(w, d, lv, grow).obj(f'wheat-{lv}{tag}')
+        for v in o.data.vertices:
+            p = Matrix.Rotation(math.radians(rot), 4, 'Z') @ v.co + Vector((x, y, 0))
+            v.co = (p.x, p.y, v.co.z + height(p.x, p.y))
+        group.append(o)
+    if tag:
+        partial['fields', tag] = group
+    else:
+        objs['fields'] = group + [put(B.scarecrow().obj('scarecrow'), -56, -13, 10)]
 
 VARIABLE = {o for g in (*objs.values(), *partial.values(), *plots.values()) for o in g}
 
 
 def show(done, tag=None):
     """Muestra el reino con `done` obras terminadas y, si hay `tag`, la siguiente en curso."""
-    levels = {'castle': 1, 'treasury': 1, 'village': 1}
+    levels = {'castle': 0, 'treasury': 0, 'village': 0, 'dock': 0}
     built = []
     for w in WORKS[:done]:
         if '-' in w:
@@ -556,12 +587,15 @@ def show(done, tag=None):
             visible.update(objs[f'{p}-{lv}'])
     if now:
         visible.update(partial[now, tag])
+    # Se marca el terreno de las próximas obras, no el de todas.
     for w, g in plots.items():
-        if w not in built and w != now:
+        if w in WORKS[done + 1:done + 5]:
             visible.update(g)
     for o in VARIABLE:
         o.hide_render = o not in visible
     PAVED.outputs[0].default_value = 1.0 if levels['village'] >= 3 else 0.0
+    TRAILS.outputs[0].default_value = min(1, done * .3)
+    SETTLED.outputs[0].default_value = min(1, done / 8)
 
 
 # ---------- Luz, cámara y render ----------
@@ -657,7 +691,7 @@ t.links.new(cr.outputs[0], mix.inputs[0])
 t.links.new(rl.outputs['Image'], mix.inputs[1])
 t.links.new(mix.outputs[0], out.inputs[0])
 
-jobs = [f's{i:02d}{t}' for i in range(len(WORKS)) for t in 'ab'] + [f's{len(WORKS)}'] + ['p-castle-1', 'p-treasury-1', 'p-village-1'] + ['p-' + w for w in WORKS]
+jobs = [f's{i:02d}{t}' for i in range(len(WORKS)) for t in 'ab'] + [f's{len(WORKS)}'] + ['p-' + w for w in WORKS]
 only = [j for j in args.only.split(',') if j]
 os.makedirs(args.out, exist_ok=True)
 
@@ -668,17 +702,15 @@ for j in only or jobs:
         show(int(j[1:3]), j[3:] or None)
     else:
         w = j[2:]
-        show(WORKS.index(w) + 1 if w in WORKS else 0)
+        show(WORKS.index(w) + 1)
         r.resolution_x = r.resolution_y = 400
-        g = objs[w][:1] if not w.startswith('village') else objs[w]
-        if w == 'dock':
-            g = objs[w][:4]
+        g = {'dock-2': fleet[0] + objs['dock-1'][:1], 'dock-3': fleet[0] + fleet[1] + fleet[2], 'fields': objs['fields']}.get(w, objs[w] if w.startswith('village') else objs[w][:1])
         if w.startswith('village'):
             g = g[:[2, 5, 9, 12][int(w[-1]) - 1]]
         P = [o.matrix_world @ Vector(cc) for o in g for cc in o.bound_box]
         lo, hi = Vector([min(p[i] for p in P) for i in range(3)]), Vector([max(p[i] for p in P) for i in range(3)])
         mid, rad = (lo + hi) / 2, (hi - lo).length / 2
-        dist = rad * (2.5 if w == 'dock' else 3.5)
+        dist = rad * {'dock-1': 3.2, 'dock-2': 2.9, 'dock-3': 2.6, 'fields': 2.6}.get(w, 3.5)
         aim(mid + Vector((.22, -1, .34)).normalized() * dist, mid, 50 * 1.22)
     r.filepath = os.path.join(args.out, j + '.png')
     bpy.ops.render.render(write_still=True)

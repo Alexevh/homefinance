@@ -13,7 +13,7 @@ export function KingdomScene({ state, selected, onSelect }: { state: KingdomStat
       {places.map((id) => {
         const [left, top, right, bottom] = ZONES[id];
         // Un terreno todavía vacío ocupa solo la base.
-        const empty = state.works.some(({ work, progress }) => work.place === id && !work.level && progress === 0);
+        const empty = !state.works.some(({ work, progress }) => work.place === id && progress > 0);
         const height = (bottom - top) * (empty ? 0.4 : 1);
         const working = current?.work.place === id;
         return (
