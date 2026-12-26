@@ -8,6 +8,15 @@
 .kingdom-scene button:hover, .kingdom-scene button:focus-visible { z-index: 1; }
 .kingdom-scene button[aria-pressed='true'] span, .kingdom-scene button:focus-visible span { background: #f3c661; color: #2b1f0c; }
 
+.kingdom-cave { position: relative; margin: 0; background: #17100a; color: #fff6df; }
+.kingdom-cave img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+.kingdom-cave .btn { position: absolute; top: 12px; left: 12px; border-color: transparent; background: rgb(24 20 16 / 0.78); }
+.kingdom-cave .btn:hover { background: rgb(24 20 16 / 0.95); }
+.kingdom-cave figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 12px 16px; }
+.kingdom-cave strong { color: #f3c661; font-size: 18px; }
+.kingdom-cave small { margin-left: auto; color: #cbbfa8; }
+.kingdom-cave a { color: inherit; text-decoration: underline; }
+
 .kingdom-detail { display: grid; grid-template-columns: 190px 1fr; gap: 22px; align-items: center; }
 .kingdom-detail p { margin: 6px 0; }
 .kingdom-detail img { width: 100%; height: auto; border-radius: var(--radius-sm); }

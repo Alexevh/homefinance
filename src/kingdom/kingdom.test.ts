@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, type AppData } from '../domain/types';
-import { portrait, sceneArt } from './catalog';
+import { caveArt, portrait, sceneArt } from './catalog';
 import { DEFAULT_CONFIG, DEFAULT_GOAL, goalFor, parseConfig } from './config';
 import { buildSnapshot, kingdomYears } from './homeLink';
 import { computePoints, PLANS, priceWorks, resolveKingdom } from './rules';
@@ -85,6 +85,21 @@ describe('obras', () => {
     for (const place of ['castle', 'treasury', 'village', 'dock']) {
       const levels = PLANS.filter((w) => w.place === place).map((w) => w.level);
       expect(levels).toEqual(levels.map((_, i) => i + 1));
+    }
+  });
+});
+
+describe('cueva del tesoro', () => {
+  const art = (level: number, saved: number) => caveArt(level, saved * 100, DEFAULT_GOAL).match(/d\dg\d+/)?.[0];
+
+  it('el oro sube cada 10 % de la meta y una vez más al superarla', () => {
+    expect([0, 1199, 1200, 11999, 12000, 12001, 50000].map((s) => art(4, s))).toEqual(['d4g0', 'd4g0', 'd4g1', 'd4g9', 'd4g10', 'd4g11', 'd4g11']);
+  });
+
+  it('hay una ilustración para todo ahorro posible en cada nivel, sin recortar el oro', () => {
+    for (let saved = 0; saved <= 13000; saved += 50) {
+      const level = kingdom(snapshot([saved])).works.filter((w) => w.work.place === 'treasury' && w.remaining === 0).length;
+      for (let l = Math.max(1, level); l <= 4; l++) expect(art(l, saved), `nivel ${l}, ${saved}`).toBe(`d${l}g${saved > 12000 ? 11 : Math.floor(saved / 1200)}`);
     }
   });
 });

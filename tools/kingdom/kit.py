@@ -329,3 +329,34 @@ def rock(name, size, mat, seed=0, rough=0.35, squash=0.0):
     o = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(o)
     return o
+
+
+# ---------- Modelos y render ----------
+
+def append(asset, names=None):
+    """Trae objetos de un modelo de Poly Haven, sin enlazarlos a la escena."""
+    path = os.path.join(ASSETS, 'mod', asset, asset + '.blend')
+    with bpy.data.libraries.load(path) as (src, dst):
+        dst.objects = [o for o in src.objects if (o in names if names else True)]
+    return list(dst.objects)
+
+
+def cycles(scene, samples, scale):
+    r, c = scene.render, scene.cycles
+    r.engine = 'CYCLES'
+    c.device = 'GPU'
+    prefs = bpy.context.preferences.addons['cycles'].preferences
+    prefs.compute_device_type = 'OPTIX'
+    prefs.get_devices()
+    for d in prefs.devices:
+        d.use = d.type == 'OPTIX'
+    c.samples = samples
+    c.use_denoising = True
+    c.denoiser = 'OPENIMAGEDENOISE'
+    c.denoising_input_passes = 'RGB_ALBEDO'
+    c.max_bounces = 6
+    c.transparent_max_bounces = 160
+    c.sample_clamp_indirect = 4
+    r.use_persistent_data = True
+    r.image_settings.file_format = 'PNG'
+    r.resolution_percentage = scale

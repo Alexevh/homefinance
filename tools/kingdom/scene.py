@@ -7,8 +7,8 @@ Renderiza las ilustraciones del Reino con Blender (Cycles).
 
 Renderiza al doble del tamaño final: al reducir se limpia el ruido del follaje.
 
-Escenas: sNNa / sNNb = NN obras terminadas y la siguiente recién empezada / avanzada; s18 = reino completo.
-Retratos: p-<obra>.
+Escenas: sNNa / sNNb = NN obras terminadas y la siguiente recién empezada / avanzada; s24 = reino completo.
+Retratos: p-<obra>. El interior de la cueva se hace con cave.py.
 """
 import argparse, math, os, random, sys
 import bpy
@@ -17,7 +17,7 @@ from mathutils import Matrix, Vector, noise
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit
 import buildings as B
-from kit import MATS, Kit, Nodes, cut, finish, image, new_mat, pbr, plain, ramp, rock
+from kit import append, MATS, Kit, Nodes, cut, finish, image, new_mat, pbr, plain, ramp, rock
 
 ap = argparse.ArgumentParser()
 ap.add_argument('assets')
@@ -312,13 +312,6 @@ water()
 
 
 # ---------- Modelos de Poly Haven ----------
-def append(asset, names):
-    path = os.path.join(kit.ASSETS, 'mod', asset, asset + '.blend')
-    with bpy.data.libraries.load(path) as (src, dst):
-        dst.objects = [o for o in src.objects if (o in names if names else True)]
-    return list(dst.objects)
-
-
 def green(mats, tint, trans=True):
     """Aclara el follaje para que no se vea negro a la distancia."""
     for m in mats:
@@ -517,6 +510,42 @@ for lv in range(1, 5):
         s = put(B.scaffold(*size, 0, max(5, top_of(objs[work][0]) * f), lv != 3).obj(f'scaffold-{work}-{tag}'), cx, cy + dy, 0, cz)
         partial[work, tag] = [new, s] + (old if lv > 2 or tag == 'a' else [])
 
+def smoke_material():
+    _, n = new_mat('smoke')
+    pos = n('ShaderNodeNewGeometry').outputs['Position']
+    # Se desvanece hacia el borde de cada bocanada.
+    core = n.math('POWER', n.math('SUBTRACT', 1.0, n('ShaderNodeLayerWeight', {'Blend': .5}).outputs['Facing']), 2.0)
+    wisps = n('ShaderNodeTexNoise', {'Vector': pos, 'Scale': .55, 'Detail': 6.0}).outputs[0]
+    alpha = n.math('MULTIPLY', core, n.math('MULTIPLY', wisps, .75))
+    finish(n, n('ShaderNodeBsdfPrincipled', {'Base Color': (.62, .58, .55, 1), 'Roughness': 1.0, 'Alpha': alpha}))
+
+
+def smoke(x, y, z, rot):
+    """Humo del dragón: sale por la boca de la cueva y sube."""
+    group, rnd = [], random.Random(3)
+    for i in range(15):
+        t = i / 14
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=16)
+        o = bpy.context.object
+        o.data.polygons.foreach_set('use_smooth', [True] * len(o.data.polygons))
+        o.data.materials.append(MATS['smoke'])
+        p = Matrix.Rotation(math.radians(rot), 4, 'Z') @ Vector((1.5 * math.sin(t * 5) + 3.5 * t, -13.5 - 2.5 * math.sin(t * 3), 5.5 + 17 * t))
+        s = (1.3 + 2.6 * t) * rnd.uniform(.85, 1.15)
+        o.matrix_world = Matrix.Translation(Vector((x, y, z)) + p) @ Matrix.Diagonal((s, s, s * .85, 1))
+        group.append(o)
+    return group
+
+
+def glow_material():
+    # Resplandor del fuego: más fuerte cerca del oro, casi oscuro arriba.
+    _, n = new_mat('dragonglow')
+    z = n('ShaderNodeSeparateXYZ', {0: n('ShaderNodeTexCoord').outputs['Object']}).outputs['Z']
+    k = n('ShaderNodeMapRange', {'Value': z, 'From Min': 1.0, 'From Max': 9.0, 'To Min': 1.0, 'To Max': 0.0}).outputs[0]
+    finish(n, n('ShaderNodeBsdfPrincipled', {'Base Color': (.05, .03, .015, 1), 'Roughness': .8, 'Emission Color': (1, .2, .015, 1), 'Emission Strength': n.math('MULTIPLY', n.math('POWER', k, 1.6), 1.1)}))
+
+
+glow_material()
+smoke_material()
 tx, ty, trot = PLACES['treasury'][:3]
 tz = height(tx, ty)
 for lv in range(1, 5):
@@ -529,7 +558,7 @@ for lv in range(1, 5):
         for i, s in enumerate(((-1, 1) if lv < 4 else (-1.35, 1.35, -.9, .9))):
             w = Matrix.Rotation(math.radians(trot), 4, 'Z') @ Vector((s * (4.6 + lv * .7), -[0, 0, 10, 12, 14][lv] + (i // 2) * -1.5, 0))
             group += prop('treasure_chest', tx + w.x, ty + w.y, 2.6, math.radians(trot + s * 14), tz + .1)
-    objs[f'treasury-{lv}'] = group
+    objs[f'treasury-{lv}'] = group + (smoke(tx, ty, tz, trot) if lv == 4 else [])
 objs['treasury-0'] = objs['treasury-1'][1:]  # el peñasco, todavía sin excavar
 for lv in range(1, 5):
     for tag, f in (('a', .3), ('b', .8)):
@@ -646,24 +675,7 @@ def main_camera():
 
 
 r = scene.render
-r.engine = 'CYCLES'
-c = scene.cycles
-c.device = 'GPU'
-prefs = bpy.context.preferences.addons['cycles'].preferences
-prefs.compute_device_type = 'OPTIX'
-prefs.get_devices()
-for d in prefs.devices:
-    d.use = d.type == 'OPTIX'
-c.samples = args.samples
-c.use_denoising = True
-c.denoiser = 'OPENIMAGEDENOISE'
-c.denoising_input_passes = 'RGB_ALBEDO'
-c.max_bounces = 6
-c.transparent_max_bounces = 160
-c.sample_clamp_indirect = 4
-r.use_persistent_data = True
-r.image_settings.file_format = 'PNG'
-r.resolution_percentage = args.scale
+kit.cycles(scene, args.samples, args.scale)
 scene.view_settings.view_transform = 'AgX'
 scene.view_settings.look = 'AgX - Medium High Contrast'
 scene.view_settings.exposure = -.1

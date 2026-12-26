@@ -480,7 +480,7 @@ def treasury(level):
             for z in (1.3, 3):
                 b.box(0, .45, z, w * .9, .1, .3, 'iron')
         else:
-            b.arch(0, .3, w, h, 'goldglow', t=.05, out=-1.2)
+            b.arch(0, .3, w, h, 'dragonglow' if level == 4 else 'goldglow', t=.05, out=-1.2)
             n = [0, 0, 220, 520, 1100][level]
             for i in range(n):
                 R = w * .55 * math.sqrt(rnd.random())

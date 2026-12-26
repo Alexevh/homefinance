@@ -5,6 +5,7 @@ import { currentMonth } from '../domain/dates';
 import { formatMoneyIn } from '../domain/money';
 import type { Cents } from '../domain/types';
 import { useFinanceStore } from '../store/useFinanceStore';
+import { CaveScene } from './CaveScene';
 import { PLACE_NAMES, portrait } from './catalog';
 import { goalFor, loadConfig, saveConfig } from './config';
 import { buildSnapshot, kingdomYears } from './homeLink';
@@ -39,27 +40,31 @@ export function KingdomPage() {
   const snapshot = useMemo(() => buildSnapshot(home, year, today), [home, year, today]);
   const [config, setConfig] = useState(loadConfig);
   const [picked, setPicked] = useState<string | null>(null);
+  const [inside, setInside] = useState(false);
   const goal = goalFor(config, year);
   const state = useMemo(() => resolveKingdom(snapshot, goal, config.underBudget), [snapshot, goal, config.underBudget]);
   // Mientras no se elija una obra, se muestra la que está en curso.
   const selected = state.works.find((w) => w.work.id === picked) ?? state.current ?? state.works[state.works.length - 1];
+  const caveLevel = state.works.filter((w) => w.work.place === 'treasury' && w.remaining === 0).length;
+  const inCave = inside && caveLevel > 0;
   const scroller = useRef<HTMLDivElement>(null);
 
   // En pantallas angostas la escena se desplaza: arranca centrada en el castillo.
   useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
-  }, []);
+  }, [inCave]);
 
   function updateConfig(next: KingdomConfig) {
     setConfig(next);
     saveConfig(next);
   }
 
-  /** Próxima obra del lugar, o la última si ya está completo. */
+  /** Muestra la próxima obra del lugar, o la última si ya está completo. A la cueva, además, se entra. */
   function pickPlace(id: PlaceId) {
     const works = state.works.filter((w) => w.work.place === id);
     setPicked((works.find((w) => w.remaining > 0) ?? works[works.length - 1]).work.id);
+    if (id === 'treasury') setInside(true);
   }
 
   return (
@@ -78,6 +83,7 @@ export function KingdomPage() {
             onChange={(e) => {
               setPickedYear(Number(e.target.value));
               setPicked(null);
+              setInside(false);
             }}
           >
             {years.map((y) => <option key={y} value={y}>{y}</option>)}
@@ -95,9 +101,13 @@ export function KingdomPage() {
           </div>
         )}
         <div className="kingdom-frame" ref={scroller}>
-          <KingdomScene state={state} selected={selected.work.place} onSelect={pickPlace} />
+          {inCave ? (
+            <CaveScene level={caveLevel} saved={state.points.savings.amount} goal={goal} currency={snapshot.currency} onBack={() => setInside(false)} />
+          ) : (
+            <KingdomScene state={state} selected={selected.work.place} onSelect={pickPlace} />
+          )}
         </div>
-        <WorkDetail shown={selected} state={state} past={past} />
+        <WorkDetail shown={selected} state={state} past={past} onEnter={selected.work.place === 'treasury' && caveLevel > 0 && !inCave ? () => setInside(true) : undefined} />
         <PointsCard key={year} year={year} goal={goal} state={state} snapshot={snapshot} config={config} onChange={updateConfig} />
         <div className="card">
           <div className="card-header"><h2>Obras del reino</h2><span className="hint">Se construyen en este orden</span></div>
@@ -121,7 +131,7 @@ export function KingdomPage() {
   );
 }
 
-function WorkDetail({ shown, state, past }: { shown: WorkState; state: KingdomState; past: boolean }) {
+function WorkDetail({ shown, state, past, onEnter }: { shown: WorkState; state: KingdomState; past: boolean; onEnter?: () => void }) {
   const { work, remaining } = shown;
   const status = remaining === 0 ? 'done' : shown === state.current ? 'working' : 'pending';
   // Primero hay que completar las obras anteriores.
@@ -138,6 +148,7 @@ function WorkDetail({ shown, state, past }: { shown: WorkState; state: KingdomSt
           {status === 'working' && <>{past ? 'Quedó en obra: faltaron' : 'En obra. Faltan'} <strong>{pts(remaining)}</strong> de {number.format(work.cost)} para terminar.</>}
           {status === 'pending' && <>{past ? 'Faltaron' : 'Faltan'} <strong>{pts(missing)}</strong> para terminar esta obra, contando las anteriores.</>}
         </p>
+        {onEnter && <button className="btn" onClick={onEnter}>Entrar a la cueva</button>}
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 /** Ilustraciones del reino. Se generan con Blender: ver tools/kingdom. */
+import type { Cents } from '../domain/types';
 import type { KingdomState, PlaceId } from './types';
 
 const files = import.meta.glob<string>('./art/*.webp', { query: '?url', import: 'default', eager: true });
@@ -41,6 +42,15 @@ export const ZONES: Record<PlaceId, [number, number, number, number]> = {
 export function sceneArt({ works, current }: Pick<KingdomState, 'works' | 'current'>): string {
   const done = works.filter((w) => w.remaining === 0).length;
   return url(`s${String(done).padStart(2, '0')}${current ? (current.progress < 0.4 ? 'a' : 'b') : ''}`);
+}
+
+/** Hasta qué paso del oro llega cada nivel de la cueva: con más ahorros ya se habría abierto el siguiente. */
+const HOARD_STEPS = [0, 2, 5, 8, 11];
+
+/** Interior de la cueva: el oro sube un paso cada 10 % de la meta, y uno más al superarla. */
+export function caveArt(level: number, saved: Cents, goal: Cents): string {
+  const step = saved > goal ? 11 : Math.floor((saved * 10) / goal);
+  return url(`d${level}g${Math.min(step, HOARD_STEPS[level])}`);
 }
 
 /** Retrato de una obra terminada. */
