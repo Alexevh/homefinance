@@ -1,0 +1,27 @@
+import { describe, expect, it } from 'vitest';
+import type { DailyMonth } from '../daily/types';
+import type { AppData, Operation } from '../domain/types';
+import { hubSummary } from './summary';
+
+const op = (p: Partial<Operation>): Operation => ({ id: 'a', type: 'expense', description: 'Farmacia', amount: 987654, categoryId: 'exp-salud', date: '2026-12-05', createdAt: '', updatedAt: '', ...p });
+const account = (id: string, archived = false) => ({ id, bank: 'Banco Secreto', currency: 'USD', archived, createdAt: '' });
+
+describe('resumen para Personal Hub', () => {
+  it('publica actividad sin importes ni descripciones', () => {
+    const data: Pick<AppData, 'operations' | 'savingsAccounts' | 'savingsSnapshots'> = {
+      operations: [op({}), op({ id: 'b', type: 'income', date: '2026-11-30' }), op({ id: 'c', unpaid: true, dueDate: '2027-01-10' })],
+      savingsAccounts: [account('x'), account('y'), account('z', true)],
+      savingsSnapshots: [{ id: '2026-12:x', accountId: 'x', month: '2026-12', amount: 555555 }, { id: '2026-12:z', accountId: 'z', month: '2026-12', amount: 1 }],
+    };
+    const daily = [{ month: '2026-12', expenses: [{ id: 'd', date: '2026-12-06', amount: 444444, description: 'Café' }] }] as unknown as DailyMonth[];
+    const s = hubSummary(data, daily, '2026-12-29');
+    expect(s.recentEvents?.map((e) => [e.id, e.category])).toEqual([['op-a', 'gasto'], ['op-b', 'ingreso'], ['op-c', 'gasto'], ['diario-d', 'gasto'], ['ahorro-2026-12', 'ahorro']]);
+    expect(s.stats).toEqual({ 'Movimientos del mes': 2, 'Gastos diarios del mes': 1, 'Pagos pendientes': 1 });
+    expect(s.goals?.[0]).toMatchObject({ current: 1, target: 2, completed: false });
+    expect(JSON.stringify(s)).not.toMatch(/987654|555555|444444|Farmacia|Café|Secreto|exp-salud/);
+  });
+
+  it('sin datos no inventa objetivos', () => {
+    expect(hubSummary({ operations: [], savingsAccounts: [], savingsSnapshots: [] }, [], '2026-12-29')).toMatchObject({ goals: [], recentEvents: [] });
+  });
+});

@@ -27,6 +27,10 @@ Publicada en **https://alexevh.github.io/homefinance/** (se despliega automátic
 | Reino | `src/kingdom/` | Gamificación: ahorro y presupuestos → puntos → obras. Solo lee las finanzas. |
 | UI | `src/components/`, `src/pages/` | React + Recharts. |
 
+## Personal Hub
+
+Al abrir y después de cada cambio, la app deja en el navegador un resumen para [Personal Hub](https://alexevh.github.io/personal-hub/): qué se registró y cuándo. No incluye importes, descripciones, categorías ni bancos. El código está en `src/hub/`. Si el hub no existe o falla, la app funciona igual.
+
 ## Reglas de cálculo
 
 - **Gastos a pagar**: al registrar un gasto se puede indicar "Todavía no lo pagué" con su fecha de vencimiento (p. ej. la contribución inmobiliaria, que llega antes de vencer). Aparece en "Pagos pendientes" hasta marcarlo como pagado; mientras tanto se contabiliza en el mes del vencimiento y, al pagarlo, en la fecha de pago.

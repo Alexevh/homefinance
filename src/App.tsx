@@ -15,6 +15,7 @@ import { DailyHistory } from './daily/pages/DailyHistory';
 import { DailyMovements } from './daily/pages/DailyMovements';
 import { DailyRegister } from './daily/pages/DailyRegister';
 import { startDailySync } from './daily/store';
+import { startHubSync } from './hub/sync';
 import { KingdomPage } from './kingdom/KingdomPage';
 import { useFinanceStore } from './store/useFinanceStore';
 
@@ -29,6 +30,10 @@ export default function App() {
 
   useEffect(() => {
     if (status === 'ready') return startDailySync();
+  }, [status]);
+
+  useEffect(() => {
+    if (status === 'ready') return startHubSync();
   }, [status]);
 
   if (status === 'loading') return <div className="loading-screen">Cargando datos…</div>;
