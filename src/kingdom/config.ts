@@ -34,10 +34,18 @@ export function loadConfig(): KingdomConfig {
   }
 }
 
+const listeners = new Set<() => void>();
+/** Avisa cuando cambia la meta. Devuelve la función de cierre. */
+export function onConfigChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
 export function saveConfig(config: KingdomConfig) {
   try {
     localStorage.setItem(KEY, JSON.stringify(config));
   } catch {
     /* sin almacenamiento: vale hasta recargar */
   }
+  listeners.forEach((listener) => listener());
 }

@@ -1,14 +1,14 @@
 import { monthOf } from '../domain/dates';
-import type { AppData, ISODate } from '../domain/types';
+import type { Cents, ISODate } from '../domain/types';
+import { kingdomYears, savingsGoalMetIn, type HomeData } from '../kingdom/homeLink';
 import type { DailyMonth } from '../daily/types';
 import type { HubEvent, HubSummaryInput } from './hub-client';
 
 export const HUB_APP_ID = 'homefinance';
 
-type HomeData = Pick<AppData, 'operations' | 'savingsAccounts' | 'savingsSnapshots'>;
-
 /** Resumen para Personal Hub: solo qué se registró y cuándo. Nunca importes, descripciones, categorías ni bancos. */
-export function hubSummary({ operations, savingsAccounts, savingsSnapshots }: HomeData, daily: DailyMonth[], today: ISODate): HubSummaryInput {
+export function hubSummary(home: HomeData, daily: DailyMonth[], today: ISODate, goalOf: (year: number) => Cents): HubSummaryInput {
+  const { operations, savingsAccounts, savingsSnapshots } = home;
   const month = monthOf(today);
   const expenses = daily.flatMap((m) => m.expenses);
   const active = savingsAccounts.filter((a) => !a.archived);
@@ -23,6 +23,10 @@ export function hubSummary({ operations, savingsAccounts, savingsSnapshots }: Ho
     ...expenses.map((e) => ({ id: `diario-${e.id}`, date: e.date, description: 'Gasto diario registrado', category: 'gasto' })),
     // Los saldos no guardan el día en que se cargaron, solo el mes.
     ...[...new Set(savingsSnapshots.map((s) => s.month))].map((m) => ({ id: `ahorro-${m}`, date: `${m}-01`, description: 'Saldos de ahorro actualizados', category: 'ahorro' })),
+    ...kingdomYears(home, month).flatMap((year) => {
+      const met = savingsGoalMetIn(home, year, goalOf(year), month);
+      return met ? [{ id: `meta-ahorro-${year}`, date: `${met}-01`, description: `Meta de ahorro de ${year} cumplida`, category: 'hito' }] : [];
+    }),
   ];
   return {
     appId: HUB_APP_ID,

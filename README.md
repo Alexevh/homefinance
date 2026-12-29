@@ -29,7 +29,7 @@ Publicada en **https://alexevh.github.io/homefinance/** (se despliega automátic
 
 ## Personal Hub
 
-Al abrir y después de cada cambio, la app deja en el navegador un resumen para [Personal Hub](https://alexevh.github.io/personal-hub/): qué se registró y cuándo. No incluye importes, descripciones, categorías ni bancos. El código está en `src/hub/`. Si el hub no existe o falla, la app funciona igual.
+Al abrir y después de cada cambio, la app deja en el navegador un resumen para [Personal Hub](https://alexevh.github.io/personal-hub/): qué se registró y cuándo, y el mes en que se cumplió la meta de ahorro de cada año. No incluye importes, descripciones, categorías ni bancos. El código está en `src/hub/`. Si el hub no existe o falla, la app funciona igual.
 
 ## Reglas de cálculo
 

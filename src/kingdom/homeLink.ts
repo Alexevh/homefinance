@@ -3,13 +3,13 @@ import { budgetsForMonth, monthlyTotals, operationsInMonth, totalsByCategory } f
 import { addMonths, monthOf, monthRange } from '../domain/dates';
 import { rateHistory } from '../domain/fxHistory';
 import { accountStatus, savingsTotal } from '../domain/savings';
-import type { AppData, MonthKey } from '../domain/types';
+import type { AppData, Cents, MonthKey } from '../domain/types';
 import type { KingdomSnapshot } from './types';
 
 const earliest = (months: MonthKey[]) => months.reduce<MonthKey | null>((min, m) => (min && min <= m ? min : m), null);
 const range = (from: MonthKey | null, to: MonthKey) => (from && from <= to ? monthRange(from, to) : []);
 
-type HomeData = Omit<AppData, 'monthBalances' | 'fixedExpenses'>;
+export type HomeData = Omit<AppData, 'monthBalances' | 'fixedExpenses'>;
 
 const firstBudget = (d: HomeData) => earliest(d.budgets.filter((b) => b.amount > 0).map((b) => b.month));
 const firstSaving = (d: HomeData) => earliest(d.savingsSnapshots.map((s) => s.month));
@@ -20,6 +20,12 @@ export function kingdomYears(data: HomeData, today: MonthKey): number[] {
   const first = earliest([firstBudget(data), firstSaving(data)].filter((m) => m !== null));
   const from = first ? Math.min(current, Number(first.slice(0, 4))) : current;
   return Array.from({ length: current - from + 1 }, (_, i) => current - i);
+}
+
+/** Mes en que lo ahorrado en el año llegó a la meta. Lo gastado bajo presupuesto da puntos, pero no es ahorro. */
+export function savingsGoalMetIn(data: HomeData, year: number, goal: Cents, today: MonthKey): MonthKey | null {
+  const { savings } = buildSnapshot(data, year, today);
+  return savings.find((m) => m.total - savings[0].total >= goal)?.month ?? null;
 }
 
 /** Resumen de un año. Cada año tiene su propio reino, que empieza de cero. */
