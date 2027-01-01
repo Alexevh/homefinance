@@ -15,7 +15,7 @@ export type PlaceId = BuildingId | LandmarkId;
 
 export interface KingdomSnapshot {
   currency: string;
-  /** Total ahorrado al cierre de cada mes del año. El primero es el punto de partida: lo que ya había. */
+  /** Total ahorrado al cierre de cada mes ya cerrado del año. El primero es el punto de partida: lo que ya había. */
   savings: { month: MonthKey; total: Cents }[];
   /** Monedas de ahorro que no se pudieron convertir por falta de tipo de cambio. */
   excludedCurrencies: string[];

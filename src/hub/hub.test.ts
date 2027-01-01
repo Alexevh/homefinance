@@ -32,7 +32,10 @@ describe('resumen para Personal Hub', () => {
     const data = home({ savingsAccounts: [{ ...account('x'), currency: DEFAULT_SETTINGS.currency }], savingsSnapshots: [saved('2026-12', 5000), saved('2027-02', 5600), saved('2027-04', 6000), saved('2027-05', 5100), saved('2028-02', 5900)] });
     const marks = (today: string, goal = 1_000_00) => hubSummary(data, [], today, () => goal).recentEvents?.filter((e) => e.category === 'hito');
     expect(marks('2027-03-10')).toEqual([]);
+    // Abril llega a la meta, pero cuenta recién al cerrar.
+    expect(marks('2027-04-30')).toEqual([]);
     const met = [{ id: 'meta-ahorro-2027', date: '2027-04-01', description: 'Meta de ahorro de 2027 cumplida', category: 'hito' }];
+    expect(marks('2027-05-01')).toEqual(met);
     expect(marks('2027-06-10')).toEqual(met);
     expect(marks('2028-03-10')).toEqual(met);
     expect(marks('2027-06-10', 1_001_00)).toEqual([]);

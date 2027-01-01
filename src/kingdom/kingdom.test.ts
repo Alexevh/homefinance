@@ -118,22 +118,31 @@ describe('conexión con Home Finance', () => {
     expect(build({})).toEqual({ currency: 'USD', savings: [], excludedCurrencies: [], budgets: [] });
   });
 
-  it('suma las cuentas arrastrando el último saldo e ignora meses futuros', () => {
-    const s = build({ savingsAccounts: [account('a'), account('b')], savingsSnapshots: [saved('a', '2026-02', 100), saved('b', '2026-03', 50), saved('a', '2026-06', 999)] });
+  it('suma las cuentas arrastrando el último saldo e ignora el mes en curso y los futuros', () => {
+    const s = build({ savingsAccounts: [account('a'), account('b')], savingsSnapshots: [saved('a', '2026-02', 100), saved('b', '2026-03', 50), saved('a', '2026-05', 777), saved('a', '2026-06', 999)] }, 2026, '2026-05');
     expect(s.savings).toEqual([{ month: '2026-02', total: 10000 }, { month: '2026-03', total: 15000 }, { month: '2026-04', total: 15000 }]);
   });
 
+  it('lo ahorrado en el mes da puntos recién cuando el mes cierra, con el saldo final', () => {
+    const at = (today: string, january: number) =>
+      points(build({ savingsAccounts: [account('a')], savingsSnapshots: [saved('a', '2026-12', 1000), saved('a', '2027-01', january)] }, 2027, today)).savings.points;
+    expect(at('2027-01', 1500)).toBe(0);
+    expect(at('2027-02', 1500)).toBe(500);
+    // La plata se movió antes de fin de mes.
+    expect(at('2027-02', 1100)).toBe(100);
+  });
+
   it('una cuenta eliminada cuenta solo hasta su último saldo', () => {
-    const s = build({ savingsAccounts: [account('a', 'USD', true), account('b')], savingsSnapshots: [saved('a', '2026-02', 100), saved('b', '2026-03', 100)] });
+    const s = build({ savingsAccounts: [account('a', 'USD', true), account('b')], savingsSnapshots: [saved('a', '2026-02', 100), saved('b', '2026-03', 100)] }, 2026, '2026-05');
     expect(s.savings.map((m) => m.total)).toEqual([10000, 10000, 10000]);
   });
 
   it('convierte todo el año con la misma cotización y avisa si no hay ninguna', () => {
     const d = { savingsAccounts: [account('p', 'UYU')], savingsSnapshots: [saved('p', '2026-02', 4000)] };
     const fx = (date: string, rate: number) => expense('comida', date, 1, { currency: 'UYU', originalAmount: rate * 100, rate });
-    expect(build({ ...d, operations: [fx('2026-02-10', 40), fx('2026-04-01', 50)] }).savings.map((m) => m.total)).toEqual([10000, 10000, 10000]);
+    expect(build({ ...d, operations: [fx('2026-02-10', 40), fx('2026-04-01', 50)] }, 2026, '2026-05').savings.map((m) => m.total)).toEqual([10000, 10000, 10000]);
     expect(build({ ...d, operations: [fx('2025-11-10', 50), fx('2026-02-10', 40)] }).savings[0].total).toBe(8000);
-    expect(build(d)).toMatchObject({ savings: [{ total: 0 }, { total: 0 }, { total: 0 }], excludedCurrencies: ['UYU'] });
+    expect(build(d, 2026, '2026-05')).toMatchObject({ savings: [{ total: 0 }, { total: 0 }, { total: 0 }], excludedCurrencies: ['UYU'] });
   });
 
   it('toma presupuestos y gastos de meses cerrados con movimientos', () => {
@@ -156,11 +165,12 @@ describe('conexión con Home Finance', () => {
       operations: [expense('comida', '2026-12-05', 100), expense('comida', '2027-01-05', 200)],
     };
     const total = (year: number, today: string) => points(build(d, year, today));
-    expect(total(2026, '2026-12')).toMatchObject({ savings: { points: 3000 }, underBudget: { points: 0 } });
+    expect(total(2026, '2026-12')).toMatchObject({ savings: { points: 0 }, underBudget: { points: 0 } });
     expect(total(2027, '2027-01').total).toBe(0);
     // Diciembre se cierra en enero y suma en el reino de su año.
     expect(total(2026, '2027-01')).toMatchObject({ savings: { points: 3000 }, underBudget: { points: 100 } });
-    expect(total(2027, '2027-02')).toMatchObject({ savings: { points: 500 }, underBudget: { points: 50 } });
+    expect(total(2027, '2027-02')).toMatchObject({ savings: { points: 0 }, underBudget: { points: 50 } });
+    expect(total(2027, '2027-03')).toMatchObject({ savings: { points: 500 }, underBudget: { points: 50 } });
     expect(kingdomYears(data(d), '2027-02')).toEqual([2027, 2026]);
     expect(kingdomYears(data({}), '2027-02')).toEqual([2027]);
   });

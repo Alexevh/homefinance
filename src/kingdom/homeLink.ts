@@ -22,7 +22,7 @@ export function kingdomYears(data: HomeData, today: MonthKey): number[] {
   return Array.from({ length: current - from + 1 }, (_, i) => current - i);
 }
 
-/** Mes en que lo ahorrado en el año llegó a la meta. Lo gastado bajo presupuesto da puntos, pero no es ahorro. */
+/** Mes cerrado en que lo ahorrado en el año llegó a la meta. Lo gastado bajo presupuesto da puntos, pero no es ahorro. */
 export function savingsGoalMetIn(data: HomeData, year: number, goal: Cents, today: MonthKey): MonthKey | null {
   const { savings } = buildSnapshot(data, year, today);
   return savings.find((m) => m.total - savings[0].total >= goal)?.month ?? null;
@@ -37,21 +37,23 @@ export function buildSnapshot(data: HomeData, year: number, today: MonthKey): Ki
   const december = `${year}-12`;
   const yearEnd = `${year - 1}-12`;
   const since = (first: MonthKey | null, from: MonthKey) => first && (first > from ? first : from);
-  const until = (last: MonthKey) => (last < december ? last : december);
+  // Solo meses cerrados: en el mes en curso la plata todavía puede moverse, así que no da puntos ni cumple la meta.
+  const lastClosed = addMonths(today, -1);
+  const until = lastClosed < december ? lastClosed : december;
 
   // Todo el año se convierte con la cotización del comienzo: que se mueva el dólar no es ahorrar ni gastar ahorros.
   const rates = rateHistory(operations, currency, secondaryCurrency);
   const rate = rates.filter((r) => monthOf(r.date) <= yearEnd).pop()?.rate ?? rates[0]?.rate ?? lastRate;
 
   // Arranca en diciembre anterior (o en el primer saldo registrado): es el punto de partida del año.
-  const savings = range(since(firstSaving(data), yearEnd), until(today)).map((month) => {
+  const savings = range(since(firstSaving(data), yearEnd), until).map((month) => {
     // Una cuenta eliminada cuenta hasta su último saldo; después, esa plata puede estar en otra cuenta.
     const open = savingsAccounts.filter((a) => !a.archived || savingsSnapshots.some((s) => s.accountId === a.id && s.month >= month));
     const { total, excluded } = savingsTotal(open.map((a) => accountStatus(a, savingsSnapshots, month)), currency, secondaryCurrency, rate);
     return { month, total, excluded };
   });
 
-  const closed = range(since(firstBudget(data), january), until(addMonths(today, -1)))
+  const closed = range(since(firstBudget(data), january), until)
     // Un mes sin gastos registrados no es un mes de ahorro: es un mes sin datos.
     .filter((month) => monthlyTotals(operations, [month])[0].expense > 0);
 

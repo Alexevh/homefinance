@@ -69,6 +69,7 @@ El ahorro y el gasto por debajo del presupuesto dan puntos, y los puntos levanta
 
 - **Anual**: cada año tiene su reino, que empieza de cero en enero. No se guarda: se calcula con los datos de ese año, y los anteriores se pueden volver a ver.
 - **Puntos**: cada unidad ahorrada de la moneda principal es un punto. Lo gastado por debajo del presupuesto suma aparte, con una regla configurable ("cada X son Y puntos").
+  - Solo cuentan los meses cerrados: el saldo cargado en enero da puntos (y puede cumplir la meta) a partir del 1 de febrero, con el último valor registrado para enero.
   - El ahorro cuenta lo máximo que se superó el saldo de diciembre anterior (o el primer saldo registrado), así que retirar no quita puntos ni permite sumarlos dos veces. Las cuentas en la moneda secundaria se convierten todo el año con la misma cotización, la del comienzo.
   - El presupuesto se mira por categoría y por mes cerrado: sin presupuesto no suma, pasarse no resta, y los meses sin gastos registrados no cuentan.
 - **Obras**: lista ordenada en `rules.ts`, desde un terreno vacío. Los puntos completan una y siguen con la próxima. Los precios se calculan para que cumplir la meta de ahorro del año (configurable, 12.000 por defecto) complete el reino.

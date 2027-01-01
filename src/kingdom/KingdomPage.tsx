@@ -96,7 +96,7 @@ export function KingdomPage() {
             <div>
               Cada año el reino empieza de cero. Crece con lo que ahorres durante {year}, según los saldos que cargues en{' '}
               <Link to="/">Inicio</Link>, y con lo que gastes por debajo de tus{' '}
-              <Link to="/presupuestos">presupuestos</Link> en los meses cerrados.
+              <Link to="/presupuestos">presupuestos</Link>. Los puntos de cada mes se suman cuando el mes cierra.
             </div>
           </div>
         )}
@@ -177,7 +177,7 @@ function PointsCard({ year, goal, state, snapshot, config, onChange }: {
           <p className="small muted">
             Cada {currency} 1 ahorrado es 1 punto, y al llegar a la meta completás el reino: los precios de las obras se calculan solos.
           </p>
-          <p className="small muted">Ahorrado en el año, sobre lo que ya tenías: {formatMoneyIn(savings.amount, currency)} → {pts(savings.points)}. Retirar ahorros no quita puntos.</p>
+          <p className="small muted">Ahorrado en los meses cerrados del año, sobre lo que ya tenías: {formatMoneyIn(savings.amount, currency)} → {pts(savings.points)}. El mes en curso suma recién al cerrar. Retirar ahorros no quita puntos.</p>
           {excludedCurrencies.length > 0 && <p className="small muted">Sin contar las cuentas en {excludedCurrencies.join(', ')}: falta el tipo de cambio.</p>}
         </div>
         <div>
